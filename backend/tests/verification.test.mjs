@@ -5,8 +5,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import pg from "pg";
-import { centres, certificates, members } from "./fixtures/sample-register.mjs";
-import { seedRegister } from "./fixtures/seed-register.mjs";
+import { centres, certificates, members } from "../db/demo-records.mjs";
 
 const run = promisify(execFile);
 const certificateReference = "AIPQ-BUS-2024-000481";
@@ -72,8 +71,10 @@ test("the portal uses the separate verification backend and PostgreSQL register"
 
   await admin.query(`CREATE DATABASE "${databaseName}"`);
   databaseCreated = true;
-  const migrate = () => run(process.execPath, ["db/migrate.mjs"], { env, timeout: 20_000 });
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql/);
+  const runDatabaseScript = (file) => run(process.execPath, [file], { env, timeout: 20_000 });
+  const migrate = () => runDatabaseScript("db/migrate.mjs");
+  const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql/);
 
   backend = spawn(process.execPath, ["server.mjs"], {
     env: { ...env, PORT: "0", HOST: "127.0.0.1" },
@@ -112,21 +113,17 @@ test("the portal uses the separate verification backend and PostgreSQL register"
       assert.equal(result.id, query);
       assert.equal(result.type, type);
       assert.equal(result.record, undefined);
+      assert.equal(result.isDemo, undefined);
       assert.match(result.reference, /^VR-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
       assert.equal(new Date(result.checkedAt).toISOString(), result.checkedAt);
     }
   });
 
-  const client = new pg.Client({ connectionString: testUrl.href });
-  await client.connect();
-  try {
-    await seedRegister(client);
-  } finally {
-    await client.end();
-  }
-  assert.match((await migrate()).stdout, /No pending migrations/);
+  await t.test("seeds every demo once and returns its demo status through the portal API", async () => {
+    assert.match((await seedDemo()).stdout, /3 certificates, 3 centres, 4 memberships/);
+    assert.match((await migrate()).stdout, /No pending migrations/);
+    assert.match((await seedDemo()).stdout, /0 certificates, 0 centres, 0 memberships/);
 
-  await t.test("returns every fixture intact after the second migration", async () => {
     for (const [type, records] of [
       ["cert", certificates], ["centre", centres], ["member", members],
     ]) {
@@ -134,6 +131,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
         const { result } = await verify(endpoint, type, id);
         assert.equal(result.id, id);
         assert.equal(result.type, type);
+        assert.equal(result.isDemo, true);
         assert.deepEqual(result.record, record);
       }
     }
@@ -152,6 +150,46 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal(ambiguousCentre.result.id, "AIPQ-CTR-US-0043");
     const wildcard = await verify(endpoint, "centre", "%");
     assert.equal(wildcard.result.record, undefined);
+  });
+
+  await t.test("preserves existing IDs and prioritizes real centre names", async () => {
+    const client = new pg.Client({ connectionString: testUrl.href });
+    await client.connect();
+    try {
+      await client.query(
+        "UPDATE aipq.certificates SET is_demo = false, qualification_name = 'Existing qualification' WHERE reference_number = $1",
+        [certificateReference],
+      );
+      await client.query(
+        "DELETE FROM aipq.transcript_subjects WHERE certificate_reference = $1",
+        [certificateReference],
+      );
+      await client.query(
+        "UPDATE aipq.learning_centres SET is_demo = false, name = 'Existing Atlantic Professional College' WHERE approval_id = $1",
+        ["AIPQ-CTR-US-0117"],
+      );
+      await client.query(
+        "UPDATE aipq.memberships SET is_demo = false, name = 'Existing member' WHERE membership_number = $1",
+        ["AIPQ-M-002190"],
+      );
+    } finally {
+      await client.end();
+    }
+
+    assert.match((await seedDemo()).stdout, /0 certificates, 0 centres, 0 memberships/);
+    const cert = await verify(endpoint, "cert", certificateReference);
+    assert.equal(cert.result.record.progName, "Existing qualification");
+    assert.deepEqual(cert.result.record.subjects, []);
+    assert.equal(cert.result.isDemo, undefined);
+    const centre = await verify(endpoint, "centre", "Atlantic Professional College");
+    assert.equal(centre.result.id, "AIPQ-CTR-US-0117");
+    assert.equal(centre.result.record.name, "Existing Atlantic Professional College");
+    assert.equal(centre.result.isDemo, undefined);
+    const demoCentre = await verify(endpoint, "centre", "AIPQ-CTR-US-0043");
+    assert.equal(demoCentre.result.isDemo, true);
+    const member = await verify(endpoint, "member", "AIPQ-M-002190");
+    assert.equal(member.result.record.name, "Existing member");
+    assert.equal(member.result.isDemo, undefined);
   });
 
   await t.test("distinguishes invalid input from a database outage", async () => {

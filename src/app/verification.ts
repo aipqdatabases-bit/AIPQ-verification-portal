@@ -37,6 +37,7 @@ export type VerificationResult = {
   id: string;
   reference: string;
   checkedAt: string;
+  isDemo?: true;
 } & (
   | { type: "cert"; record?: Certificate }
   | { type: "centre"; record?: Centre }

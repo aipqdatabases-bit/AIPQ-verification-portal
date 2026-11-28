@@ -9,6 +9,8 @@
   "scripts": {
     "start": "node server.mjs",
     "db:migrate": "node db/migrate.mjs",
+    "db:migrate:demo": "npm run db:migrate && npm run db:seed:demo",
+    "db:seed:demo": "node db/seed-demo.mjs",
     "test:integration": "node --test tests/verification.test.mjs"
   },
   "dependencies": {

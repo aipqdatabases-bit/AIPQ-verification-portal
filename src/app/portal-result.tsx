@@ -356,9 +356,9 @@ export function PortalResult({
             </div>
             <div className="st">
               <h1 ref={headingRef} tabIndex={-1}>
-                {title}
+                {result.isDemo ? `Demo record · ${title}` : title}
               </h1>
-              <p>{message}</p>
+              <p>{result.isDemo ? "Sample data for testing." : message}</p>
             </div>
             <div className="meta">
               <div className="vref">Verification reference</div>
@@ -388,7 +388,7 @@ export function PortalResult({
             {extra}
           </div>
           <aside className="side" aria-label="Result options">
-            {result.record && (
+            {result.record && !result.isDemo && (
               <div className="card">
                 <div className="issuer-badge">
                   <div>
@@ -410,12 +410,14 @@ export function PortalResult({
                 Print / save result
               </button>
             </div>
-            <div className="govbox">
-              <span className="kicker">Scope of this result</span>
-              <p>
-                This result reflects the AIPQ register at the time of the check.
-              </p>
-            </div>
+            {!result.isDemo && (
+              <div className="govbox">
+                <span className="kicker">Scope of this result</span>
+                <p>
+                  This result reflects the AIPQ register at the time of the check.
+                </p>
+              </div>
+            )}
           </aside>
         </div>
       </div>
