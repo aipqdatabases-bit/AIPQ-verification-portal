@@ -29,7 +29,7 @@ export async function findRecord(type, id, value) {
   switch (type) {
     case "cert": {
       const { rows } = await pool.query(
-        `SELECT jsonb_strip_nulls(jsonb_build_object(
+        `SELECT certificate.is_demo, jsonb_strip_nulls(jsonb_build_object(
           'status', certificate.status,
           'progName', certificate.qualification_name,
           'progCode', certificate.qualification_code,
@@ -59,13 +59,14 @@ export async function findRecord(type, id, value) {
         WHERE certificate.reference_number = $1`,
         [id],
       );
-      return { type, id, record: rows[0]?.record };
+      const match = rows[0];
+      return { type, id, record: match?.record, isDemo: match?.is_demo || undefined };
     }
 
     case "centre": {
       const name = value.replace(/\s+/g, " ");
       const { rows } = await pool.query(
-        `SELECT approval_id, jsonb_strip_nulls(jsonb_build_object(
+        `SELECT approval_id, is_demo, jsonb_strip_nulls(jsonb_build_object(
           'status', status,
           'name', name,
           'loc', location,
@@ -77,16 +78,22 @@ export async function findRecord(type, id, value) {
         FROM aipq.learning_centres
         WHERE approval_id = $1
           OR strpos(lower(regexp_replace(name, '[[:space:]]+', ' ', 'g')), lower($2)) > 0
-        ORDER BY (approval_id = $1) DESC, approval_id
+        ORDER BY (approval_id = $1) DESC, is_demo, approval_id
         LIMIT 1`,
         [id, name],
       );
-      return { type, id: rows[0]?.approval_id ?? value, record: rows[0]?.record };
+      const match = rows[0];
+      return {
+        type,
+        id: match?.approval_id ?? value,
+        record: match?.record,
+        isDemo: match?.is_demo || undefined,
+      };
     }
 
     case "member": {
       const { rows } = await pool.query(
-        `SELECT jsonb_strip_nulls(jsonb_build_object(
+        `SELECT is_demo, jsonb_strip_nulls(jsonb_build_object(
           'status', status,
           'name', name,
           'tier', membership_level,
@@ -99,7 +106,8 @@ export async function findRecord(type, id, value) {
         WHERE membership_number = $1`,
         [id],
       );
-      return { type, id, record: rows[0]?.record };
+      const match = rows[0];
+      return { type, id, record: match?.record, isDemo: match?.is_demo || undefined };
     }
   }
 }

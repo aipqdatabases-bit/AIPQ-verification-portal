@@ -12,6 +12,16 @@
 
 The initial migration creates an empty register. Load actual records into `aipq.certificates`, `aipq.transcript_subjects`, `aipq.learning_centres`, and `aipq.memberships`. Use uppercase references with standard hyphens and no whitespace. Import only the masked identity document value, using `•` or `*` for hidden characters. Transcript rows use a one-based `display_order`.
 
+## Seed demo records
+
+The optional seed loads the original three certificates with transcripts, three learning centres and four memberships. It skips IDs already in the register. Demo results are labeled in the portal and on printed results.
+
+Deploy the updated frontend before seeding a public environment. To load the demos from the Railway dashboard, temporarily set **VerificationBackend → Settings → Deploy → Pre-deploy Command** to `npm run db:migrate:demo` and deploy the updated backend. Once the seed succeeds, set the command back to `npm run db:migrate`. [Railway pre-deploy commands](https://docs.railway.com/deployments/pre-deploy-command)
+
+For a local database, run `npm run db:migrate` and then `npm --prefix backend run db:seed:demo` from the repository root.
+
+Try `AIPQ-BUS-2024-000481` for a certificate, `AIPQ-CTR-US-0043` for a centre, and `AIPQ-M-004812` for a member.
+
 ## Develop and test locally
 
 Install each service’s dependencies from the repository root.
