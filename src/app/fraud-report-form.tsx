@@ -27,7 +27,55 @@ const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 const unavailable = "The report form is unavailable. You can email the verification team directly.";
 const sendFailed = "We couldn’t confirm that your report was sent. Your details are still here. Try again or email the verification team.";
 
-export function FraudReportForm({ fallbackEmail }: { fallbackEmail: string }) {
+export function FraudReportDialog({ fallbackEmail }: { fallbackEmail: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialogId = useId();
+  const titleId = useId();
+  const [hasOpened, setHasOpened] = useState(false);
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        className="btn btn--gold report-trigger"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls={dialogId}
+        onClick={() => {
+          dialog.current?.showModal();
+          setHasOpened(true);
+        }}
+      >
+        <Icon name="mail" /> Report fraud
+      </button>
+      <dialog
+        ref={dialog}
+        id={dialogId}
+        className="report-dialog"
+        aria-labelledby={titleId}
+        onClose={() => trigger.current?.focus({ preventScroll: true })}
+      >
+        <div className="report-dialog__header">
+          <h2 id={titleId}>Report fraud</h2>
+          <button
+            className="report-dialog__close"
+            type="button"
+            aria-label="Close fraud report"
+            onClick={() => dialog.current?.close()}
+          >
+            <Icon name="close" size={22} />
+          </button>
+        </div>
+        <div className="report-dialog__body">
+          {hasOpened && <FraudReportForm fallbackEmail={fallbackEmail} />}
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+function FraudReportForm({ fallbackEmail }: { fallbackEmail: string }) {
   const widget = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
   const submitting = useRef(false);

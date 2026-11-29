@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useId, useRef, type ReactNode } from "react";
-import { FraudReportForm } from "./fraud-report-form";
+import { FraudReportDialog } from "./fraud-report-form";
 import { Icon, type IconName } from "./portal-icon";
 import type { VerificationType } from "./verification";
 
@@ -191,7 +191,7 @@ export function PortalInformation() {
                 Tell the verification team what happened.
               </p>
             </div>
-            <FraudReportForm fallbackEmail={email} />
+            <FraudReportDialog fallbackEmail={email} />
           </div>
         </div>
       </section>
