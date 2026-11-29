@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { useId, useRef, type ReactNode } from "react";
+import { FraudReportForm } from "./fraud-report-form";
 import { Icon, type IconName } from "./portal-icon";
 import type { VerificationType } from "./verification";
 
@@ -187,15 +188,10 @@ export function PortalInformation() {
               <span className="kicker">Report a suspected forgery</span>
               <p>
                 Seen an altered certificate or a centre claiming AIPQ approval?
-                Email the verification team with your concern.
+                Tell the verification team what happened.
               </p>
             </div>
-            <a
-              className="btn btn--gold"
-              href={`mailto:${email}?subject=AIPQ%20verification%20enquiry`}
-            >
-              <Icon name="mail" /> Email {email}
-            </a>
+            <FraudReportForm fallbackEmail={email} />
           </div>
         </div>
       </section>

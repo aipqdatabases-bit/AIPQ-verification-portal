@@ -1,0 +1,9 @@
+{
+    "name": "aipq/fraud-report-relay",
+    "description": "SMTP delivery for the AIPQ fraud reporting form",
+    "require": {
+        "php": ">=8.2",
+        "ext-openssl": "*",
+        "phpmailer/phpmailer": "^7.0"
+    }
+}
