@@ -35,6 +35,7 @@ export async function findRecord(type, id, value) {
           'progCode', certificate.qualification_code,
           'level', certificate.qualification_level,
           'credits', certificate.total_credits,
+          'overallResult', certificate.overall_result,
           'issued', to_char(certificate.issue_date, 'YYYY-MM-DD'),
           'learnerRef', certificate.learner_reference,
           'name', certificate.learner_name,

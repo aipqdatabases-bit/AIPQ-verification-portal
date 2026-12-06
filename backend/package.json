@@ -11,9 +11,11 @@
     "db:migrate": "node db/migrate.mjs",
     "db:migrate:demo": "npm run db:migrate && npm run db:seed:demo",
     "db:seed:demo": "node db/seed-demo.mjs",
+    "db:import:certificates": "node db/import-certificates.mjs",
     "test:integration": "node --test tests/verification.test.mjs"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "read-excel-file": "9.3.24"
   }
 }

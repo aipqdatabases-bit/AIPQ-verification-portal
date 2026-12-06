@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { findRecord } from "./register.mjs";
+import { certificateFormat } from "./identifiers.mjs";
 
 const verificationQueryLimit = 120;
 const verificationUnavailable =
   "Verification is temporarily unavailable. Please try again shortly.";
-const certificateFormat = /^AIPQ-[A-Z]{2,4}-\d{4}-\d{4,6}$/;
+const legacyCertificateFormat = /^AIPQ-[A-Z]{2,4}-\d{4}-\d{4,6}$/;
 const entryLabels = {
   cert: "a certificate reference number",
   centre: "a centre approval ID or name",
@@ -42,9 +43,9 @@ export async function verify(body) {
 
   const value = query.trim();
   const id = value.toUpperCase().replace(/\s+/g, "").replace(/[‐‑‒–—−]/g, "-");
-  if (type === "cert" && !certificateFormat.test(id)) {
+  if (type === "cert" && !certificateFormat.test(id) && !legacyCertificateFormat.test(id)) {
     return reply({
-      error: "Use the format AIPQ-[CODE]-[YEAR]-[SEQUENCE], for example AIPQ-BUS-2024-000481.",
+      error: "Use the format AIPQ/[PROGRAM ID]/[YEAR]/[NUMBER], for example AIPQ/CPIRM/2026/31.",
     }, 400);
   }
 

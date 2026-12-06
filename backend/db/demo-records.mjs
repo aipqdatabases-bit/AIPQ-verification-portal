@@ -1,12 +1,12 @@
 export const certificates = {
-  "AIPQ-BUS-2024-000481": {
+  "AIPQ/DEMO1/2024/01": {
     status: "valid",
     progName: "Diploma in Business Administration",
     progCode: "AIPQ-DBA-7",
     level: "Level 7 — Postgraduate Diploma",
     credits: 120,
     issued: "2024-09-15",
-    learnerRef: "AIPQ-L-0098142",
+    learnerRef: "AIPQ/AIPQUSA/DEMO1/2024/01",
     name: "Marcus T. Delgado",
     passport: "N‑•••••‑4521",
     centre: "Atlantic Professional College — Boston, MA, USA",
@@ -49,9 +49,9 @@ export const certificates = {
       },
     ],
   },
-  "AIPQ-HC-2023-000127": {
+  "AIPQ/DEMO2/2023/01": {
     status: "superseded",
-    supersededBy: "AIPQ-HC-2024-000596",
+    supersededBy: "AIPQ/DEMO2/2024/01",
     supersedeReason:
       "Re-issued to correct the awarded qualification title. The superseding certificate carries the valid award.",
     progName: "Diploma in Healthcare Management",
@@ -59,7 +59,7 @@ export const certificates = {
     level: "Level 5 — Diploma",
     credits: 120,
     issued: "2023-07-02",
-    learnerRef: "AIPQ-L-0074410",
+    learnerRef: "AIPQ/AIPQUSA/DEMO2/2023/01",
     name: "Priya R. Nair",
     passport: "P‑•••••‑7730",
     centre: "Midwest Skills Academy — Chicago, IL, USA",
@@ -102,7 +102,7 @@ export const certificates = {
       },
     ],
   },
-  "AIPQ-IT-2022-000098": {
+  "AIPQ/DEMO3/2022/01": {
     status: "revoked",
     revokedOn: "2023-11-02",
     revokeReason:
@@ -112,7 +112,7 @@ export const certificates = {
     level: "Level 4 — Diploma",
     credits: 120,
     issued: "2022-05-18",
-    learnerRef: "AIPQ-L-0051203",
+    learnerRef: "AIPQ/AIPQUSA/DEMO3/2022/01",
     name: "Jordan A. Fields",
     passport: "N‑•••••‑1182",
     centre: "Pacific Institute of Management — Los Angeles, CA, USA",
@@ -153,7 +153,7 @@ export const certificates = {
 };
 
 export const centres = {
-  "AIPQ-CTR-US-0043": {
+  "AIPQ/CTR/US/00043": {
     status: "approved",
     name: "Atlantic Professional College",
     loc: "Boston, Massachusetts, USA",
@@ -167,7 +167,7 @@ export const centres = {
       "Professional Leadership",
     ],
   },
-  "AIPQ-CTR-US-0117": {
+  "AIPQ/CTR/US/00117": {
     status: "approved",
     name: "Pacific Institute of Management",
     loc: "Los Angeles, California, USA",
@@ -181,7 +181,7 @@ export const centres = {
       "Cyber Security",
     ],
   },
-  "AIPQ-CTR-US-0075": {
+  "AIPQ/CTR/US/00075": {
     status: "suspended",
     name: "Midwest Skills Academy",
     loc: "Chicago, Illinois, USA",
@@ -198,7 +198,7 @@ export const centres = {
 };
 
 export const members = {
-  "AIPQ-M-004812": {
+  "AIPQ/FDEMO/2021/01": {
     status: "active",
     name: "Eleanor J. Whitfield",
     tier: "Fellow Member",
@@ -206,7 +206,7 @@ export const members = {
     post: "FCPIRM",
     since: "March 2021",
   },
-  "AIPQ-M-010233": {
+  "AIPQ/ADEMO/2024/01": {
     status: "active",
     name: "David Chen",
     tier: "Associate Member",
@@ -214,7 +214,7 @@ export const members = {
     post: "ACPAF",
     since: "July 2024",
   },
-  "AIPQ-M-015907": {
+  "AIPQ/ADEMO/2024/02": {
     status: "active",
     name: "Aisha Rahman",
     tier: "Associate Member",
@@ -222,7 +222,7 @@ export const members = {
     post: "",
     since: "January 2024",
   },
-  "AIPQ-M-002190": {
+  "AIPQ/FDEMO/2019/01": {
     status: "inactive",
     name: "Robert K. Mensah",
     tier: "Fellow Member",

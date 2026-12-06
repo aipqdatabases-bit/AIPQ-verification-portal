@@ -95,7 +95,7 @@ type RecordField = [label: string, value: ReactNode, fullWidth?: boolean];
 function RecordFields({ fields }: { fields: RecordField[] }) {
   return (
     <dl className="dl">
-      {fields.map(([label, value, fullWidth]) => (
+      {fields.filter(([, value]) => value != null).map(([label, value, fullWidth]) => (
         <div className={fullWidth ? "row full" : "row"} key={label}>
           <dt className="k">{label}</dt>
           <dd className="v">{value}</dd>
@@ -134,12 +134,14 @@ function Transcript({ record }: { record: Certificate }) {
     ["Learner reference no", record.learnerRef],
     [
       "Identity document",
-      <>
+      record.passport && <>
         {record.passport}
         <small>Masked identity document number</small>
       </>,
     ],
   ];
+  const hasCodes = record.subjects.some(({ code }) => code != null);
+  const hasCredits = record.credits != null || record.subjects.some(({ credits }) => credits != null);
 
   return (
     <Card icon="document" title="Verified transcript">
@@ -152,11 +154,11 @@ function Transcript({ record }: { record: Certificate }) {
           role="list"
           className="divide-y divide-[var(--line)]"
         >
-          {record.subjects.map((subject) => (
-            <li key={subject.code} className="grid gap-1 py-2.5">
-              <span className="text-sm tabular-nums text-[var(--muted)]">
-                {subject.code}
-              </span>
+          {record.subjects.map((subject, index) => (
+            <li key={index} className="grid gap-1 py-2.5">
+              {subject.code && (
+                <span className="text-sm tabular-nums text-[var(--muted)]">{subject.code}</span>
+              )}
               <p className="font-semibold leading-snug text-[var(--ink)]">
                 {subject.name}
               </p>
@@ -164,51 +166,51 @@ function Transcript({ record }: { record: Certificate }) {
                 <span className="font-semibold text-[var(--navy-800)]">
                   {subject.grade}
                 </span>
-                <span className="text-[var(--muted)]">
-                  {subject.credits} credits
-                </span>
+                {subject.credits != null && (
+                  <span className="text-[var(--muted)]">{subject.credits} credits</span>
+                )}
               </div>
             </li>
           ))}
         </ul>
-        <p className="flex justify-between gap-3 border-t border-[var(--line-2)] pt-3 text-sm font-bold text-[var(--ink)]">
-          <span>Total credits awarded</span>
-          <span>{record.credits}</span>
-        </p>
+        {record.credits != null && (
+          <p className="flex justify-between gap-3 border-t border-[var(--line-2)] pt-3 text-sm font-bold text-[var(--ink)]">
+            <span>Total credits awarded</span>
+            <span>{record.credits}</span>
+          </p>
+        )}
       </div>
       <table className="tx" aria-label="Transcript subjects">
         <thead>
           <tr>
-            <th scope="col">Code</th>
+            {hasCodes && <th scope="col">Code</th>}
             <th scope="col">Subject studied</th>
             <th scope="col" className="num">
               Grade<span className="max-[760px]:hidden"> obtained</span>
             </th>
-            <th scope="col" className="num">
-              Credits
-            </th>
+            {hasCredits && <th scope="col" className="num">Credits</th>}
           </tr>
         </thead>
         <tbody>
-          {record.subjects.map((subject) => (
-            <tr key={subject.code}>
-              <td className="code">{subject.code}</td>
+          {record.subjects.map((subject, index) => (
+            <tr key={index}>
+              {hasCodes && <td className="code">{subject.code}</td>}
               <td className="subj">{subject.name}</td>
               <td className="num">
                 <span className="gradetext">{subject.grade}</span>
               </td>
-              <td className="num">{subject.credits}</td>
+              {hasCredits && <td className="num">{subject.credits}</td>}
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={3} className="text-right">
-              Total credits awarded
-            </td>
-            <td className="num">{record.credits}</td>
-          </tr>
-        </tfoot>
+        {record.credits != null && (
+          <tfoot>
+            <tr>
+              <td colSpan={hasCodes ? 3 : 2} className="text-right">Total credits awarded</td>
+              <td className="num">{record.credits}</td>
+            </tr>
+          </tfoot>
+        )}
       </table>
     </Card>
   );
@@ -252,7 +254,8 @@ function recordDetails(result: VerificationResult): {
           ["Certificate reference no", result.id],
           ["Qualification / program code", record.progCode],
           ["Qualification level", record.level],
-          ["Total credits", `${record.credits} credits`],
+          ["Total credits", record.credits == null ? undefined : `${record.credits} credits`],
+          ["Overall result", record.overallResult],
           ["Date of issue", formatRecordDate(record.issued)],
           ["Learner reference no", record.learnerRef],
           ["Awarded to", record.name, true],

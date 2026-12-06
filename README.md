@@ -10,7 +10,30 @@
 
 [Railway monorepo setup](https://docs.railway.com/deployments/monorepo) · [Railway private domains](https://docs.railway.com/networking/domains/working-with-domains) · [Railway PostgreSQL](https://docs.railway.com/databases/postgresql)
 
-The initial migration creates an empty register. Load actual records into `aipq.certificates`, `aipq.transcript_subjects`, `aipq.learning_centres`, and `aipq.memberships`. Use uppercase references with standard hyphens and no whitespace. Import only the masked identity document value, using `•` or `*` for hidden characters. Transcript rows use a one-based `display_order`.
+## Register identifiers and certificate imports
+
+The register generates identifiers from their stored segments. For new records, enter the program or designation, year, and issued sequence in the corresponding columns. Enter a two-letter ISO country code and five-digit sequence for a learning centre. Keep the original sequence text, including leading zeros. Legacy identifiers remain searchable. Keep retired records in the register with their applicable status so their identifiers stay reserved.
+
+| Identifier | Format | Example |
+| --- | --- | --- |
+| Certificate | `AIPQ/PROGRAM/YYYY/NUMBER` | `AIPQ/CPIRM/2026/31` |
+| Membership | `AIPQ/DESIGNATION/YYYY/NUMBER` | `AIPQ/FCPIRM/2026/05` |
+| Learning centre | `AIPQ/CTR/COUNTRY/NUMBER` | `AIPQ/CTR/LK/00001` |
+| Learner registration | `AIPQ/REGISTRAR/PROGRAM/YYYY/NUMBER` | `AIPQ/AIPQUSA/CPIRM/2026/31` |
+
+Use the certificate workbook with `Certificate Summary` and `Results` sheets. Validate it before connecting to PostgreSQL:
+
+```sh
+npm --prefix backend run db:import:certificates -- "path/to/batch.xlsx" --validate
+```
+
+Set `DATABASE_URL` to the intended register, apply `npm run db:migrate`, then import the workbook:
+
+```sh
+npm --prefix backend run db:import:certificates -- "path/to/batch.xlsx"
+```
+
+Add `--replace-demo` to remove records marked `is_demo` and their transcript rows in the same transaction as the import. The importer verifies stored certificate and transcript values against both sheets. An identical rerun keeps existing records, and a conflicting record rolls back the entire import. The workbook contains awarded certificates, so the import records them as valid. It uses the award date as the issue date and leaves unavailable fields empty. Keep source workbooks out of version control.
 
 ## Deploy fraud report email
 

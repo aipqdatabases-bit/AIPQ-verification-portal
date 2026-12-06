@@ -3,14 +3,15 @@ export type VerificationType = "cert" | "centre" | "member";
 export type Certificate = {
   progName: string;
   progCode: string;
-  level: string;
-  credits: number;
+  level?: string;
+  credits?: number;
+  overallResult?: string;
   issued: string;
-  learnerRef: string;
+  learnerRef?: string;
   name: string;
-  passport: string;
-  centre: string;
-  subjects: { code: string; name: string; grade: string; credits: number }[];
+  passport?: string;
+  centre?: string;
+  subjects: { code?: string; name: string; grade: string; credits?: number }[];
 } & (
   | { status: "valid" }
   | { status: "superseded"; supersededBy: string; supersedeReason: string }

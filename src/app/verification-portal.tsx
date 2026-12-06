@@ -53,9 +53,9 @@ const lookupOptions: Record<
     description:
       "Enter the reference as printed to see the award details and transcript.",
     label: "Certificate reference no",
-    placeholder: "AIPQ-BUS-2024-000481",
+    placeholder: "AIPQ/CPIRM/2026/31",
     action: "Verify certificate",
-    note: "The transcript displays a masked identity document number.",
+    note: "Identity document numbers are masked when available.",
   },
   centre: {
     tab: "Learning Centre",
@@ -64,7 +64,7 @@ const lookupOptions: Record<
     description:
       "Find a learning centre’s approval status and scope of delivery.",
     label: "Centre approval ID or name",
-    placeholder: "e.g. AIPQ-CTR-US-0043",
+    placeholder: "e.g. AIPQ/CTR/LK/00001",
     action: "Verify centre",
     note: "An approved centre can deliver the AIPQ qualifications listed in its record. Government endorsement and accreditation are determined separately.",
   },
@@ -74,7 +74,7 @@ const lookupOptions: Record<
     title: "Verify a membership",
     description: "Enter the membership number to see its grade and status.",
     label: "Membership number",
-    placeholder: "AIPQ-M-004812",
+    placeholder: "AIPQ/FCPIRM/2026/05",
     action: "Verify membership",
     note: "A membership result shows the grade and standing recorded by AIPQ. Licensing decisions are made by the relevant authorities.",
   },
@@ -383,7 +383,7 @@ export function VerificationPortal() {
                           {type === "cert" && (
                             <span className="hint">
                               {" "}
-                              · format AIPQ-[CODE]-[YEAR]-[SEQUENCE]
+                              · format AIPQ/[PROGRAM ID]/[YEAR]/[NUMBER]
                             </span>
                           )}
                         </label>

@@ -8,7 +8,7 @@ import pg from "pg";
 import { centres, certificates, members } from "../db/demo-records.mjs";
 
 const run = promisify(execFile);
-const certificateReference = "AIPQ-BUS-2024-000481";
+const certificateReference = "AIPQ/DEMO1/2024/01";
 
 async function listeningPort(server, portPattern, name) {
   let output = "";
@@ -74,7 +74,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   const runDatabaseScript = (file) => run(process.execPath, [file], { env, timeout: 20_000 });
   const migrate = () => runDatabaseScript("db/migrate.mjs");
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql/);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql/);
 
   backend = spawn(process.execPath, ["server.mjs"], {
     env: { ...env, PORT: "0", HOST: "127.0.0.1" },
@@ -107,7 +107,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
 
   await t.test("returns a normal no-match result against the empty database", async () => {
     for (const [type, query] of [
-      ["cert", certificateReference], ["centre", "Missing Centre"], ["member", "AIPQ-M-000001"],
+      ["cert", certificateReference], ["centre", "Missing Centre"], ["member", "AIPQ/FDEMO/2026/01"],
     ]) {
       const { result } = await verify(endpoint, type, query);
       assert.equal(result.id, query);
@@ -138,16 +138,16 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
 
   await t.test("normalizes references and resolves centre names consistently", async () => {
-    const cert = await verify(endpoint, "cert", "  aipq ‑ bus – 2024 - 000481 ");
+    const cert = await verify(endpoint, "cert", "  aipq / demo1 / 2024 / 01 ");
     assert.equal(cert.result.id, certificateReference);
-    const member = await verify(endpoint, "member", " aipq-m - 015907 ");
-    assert.equal(member.result.id, "AIPQ-M-015907");
+    const member = await verify(endpoint, "member", " aipq / ademo / 2024 / 02 ");
+    assert.equal(member.result.id, "AIPQ/ADEMO/2024/02");
     assert.equal(member.result.record.title, "");
     assert.equal(member.result.record.post, "");
     const centre = await verify(endpoint, "centre", "  pACifiC   inSTitute ");
-    assert.equal(centre.result.id, "AIPQ-CTR-US-0117");
+    assert.equal(centre.result.id, "AIPQ/CTR/US/00117");
     const ambiguousCentre = await verify(endpoint, "centre", "a");
-    assert.equal(ambiguousCentre.result.id, "AIPQ-CTR-US-0043");
+    assert.equal(ambiguousCentre.result.id, "AIPQ/CTR/US/00043");
     const wildcard = await verify(endpoint, "centre", "%");
     assert.equal(wildcard.result.record, undefined);
   });
@@ -166,11 +166,11 @@ test("the portal uses the separate verification backend and PostgreSQL register"
       );
       await client.query(
         "UPDATE aipq.learning_centres SET is_demo = false, name = 'Existing Atlantic Professional College' WHERE approval_id = $1",
-        ["AIPQ-CTR-US-0117"],
+        ["AIPQ/CTR/US/00117"],
       );
       await client.query(
         "UPDATE aipq.memberships SET is_demo = false, name = 'Existing member' WHERE membership_number = $1",
-        ["AIPQ-M-002190"],
+        ["AIPQ/FDEMO/2019/01"],
       );
     } finally {
       await client.end();
@@ -182,12 +182,12 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.deepEqual(cert.result.record.subjects, []);
     assert.equal(cert.result.isDemo, undefined);
     const centre = await verify(endpoint, "centre", "Atlantic Professional College");
-    assert.equal(centre.result.id, "AIPQ-CTR-US-0117");
+    assert.equal(centre.result.id, "AIPQ/CTR/US/00117");
     assert.equal(centre.result.record.name, "Existing Atlantic Professional College");
     assert.equal(centre.result.isDemo, undefined);
-    const demoCentre = await verify(endpoint, "centre", "AIPQ-CTR-US-0043");
+    const demoCentre = await verify(endpoint, "centre", "AIPQ/CTR/US/00043");
     assert.equal(demoCentre.result.isDemo, true);
-    const member = await verify(endpoint, "member", "AIPQ-M-002190");
+    const member = await verify(endpoint, "member", "AIPQ/FDEMO/2019/01");
     assert.equal(member.result.record.name, "Existing member");
     assert.equal(member.result.isDemo, undefined);
   });
