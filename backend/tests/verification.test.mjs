@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { PDFDocument } from "pdf-lib";
 import pg from "pg";
 import { centres, certificates, members } from "../db/demo-records.mjs";
 
@@ -150,6 +151,33 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal(ambiguousCentre.result.id, "AIPQ/CTR/US/00043");
     const wildcard = await verify(endpoint, "centre", "%");
     assert.equal(wildcard.result.record, undefined);
+  });
+
+  await t.test("downloads an A4 verification letter through the portal API", async () => {
+    const headers = { "Content-Type": "application/json", Accept: "application/pdf" };
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ type: "cert", query: certificateReference }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "application/pdf");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.match(response.headers.get("content-disposition"), /^attachment; filename="AIPQ-Verification-Letter-VR-[A-Z2-9]{4}-[A-Z2-9]{4}\.pdf"$/);
+    const letter = await PDFDocument.load(await response.arrayBuffer());
+    assert.equal(letter.getTitle(), "AIPQ Credential Verification Letter");
+    assert.equal(letter.getPageCount(), 1);
+    const { width, height } = letter.getPage(0).getSize();
+    assert.equal(Math.round(width), 595);
+    assert.equal(Math.round(height), 842);
+
+    const invalid = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ type: "cert", query: "invalid certificate reference" }),
+    });
+    assert.equal(invalid.status, 400);
+    assert.match(invalid.headers.get("content-type"), /application\/json/);
   });
 
   await t.test("preserves existing IDs and prioritizes real centre names", async () => {

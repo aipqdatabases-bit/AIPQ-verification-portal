@@ -467,7 +467,9 @@ svg {
 .btn--block {
   width: 100%;
 }
-.formrow .btn:disabled {
+.formrow .btn:disabled,
+.sideactions .btn:disabled,
+.result-download-mobile:disabled {
   opacity: 0.7;
   cursor: wait;
 }
@@ -723,7 +725,7 @@ section.block {
   width: 16px;
   height: 16px;
 }
-.result-print-mobile {
+.result-download-mobile {
   display: none;
 }
 .statusbanner {
@@ -1524,14 +1526,14 @@ html:has(.report-dialog[open]) {
     margin-bottom: 12px;
   }
   .backlink,
-  .result-print-mobile {
+  .result-download-mobile {
     min-height: 44px;
   }
   .backlink {
     margin-bottom: 0;
     color: #d7e0f0;
   }
-  .result-print-mobile {
+  .result-download-mobile {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1540,7 +1542,12 @@ html:has(.report-dialog[open]) {
     border-radius: 9px;
     color: #fff;
     font-weight: 600;
+    font-size: 0.78rem;
+    text-align: left;
     cursor: pointer;
+  }
+  .result-download-mobile svg {
+    flex: none;
   }
   .statusbanner {
     display: grid;

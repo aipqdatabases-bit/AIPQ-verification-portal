@@ -1,10 +1,11 @@
-import { verificationUnavailable } from "../../verification";
+import { verificationUnavailable, type VerificationResponse } from "../../verification";
 
 export const runtime = "nodejs";
 
 const headers = {
   "Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
+  Vary: "Accept",
 };
 
 function unavailable() {
@@ -34,9 +35,23 @@ export async function POST(request: Request) {
       await response.body?.cancel();
       return unavailable();
     }
+    if (response.ok && request.headers.get("Accept") === "application/pdf") {
+      const outcome: VerificationResponse = await response.json();
+      if (!("result" in outcome)) return unavailable();
+
+      const { createVerificationLetter } = await import("./verification-letter");
+      const letter = await createVerificationLetter(outcome.result);
+      return new Response(new Uint8Array(letter), {
+        headers: {
+          ...headers,
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="AIPQ-Verification-Letter-${outcome.result.reference}.pdf"`,
+        },
+      });
+    }
     return new Response(response.body, { status: response.status, headers });
   } catch {
-    if (!request.signal.aborted) console.error("Verification backend request failed.");
+    if (!request.signal.aborted) console.error("Verification request could not be completed.");
     return unavailable();
   }
 }

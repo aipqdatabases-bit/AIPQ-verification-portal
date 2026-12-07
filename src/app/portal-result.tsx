@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "./portal-icon";
 import {
   formatRecordDate,
@@ -317,6 +317,10 @@ export function PortalResult({
   onBack: () => void;
   headingRef: Ref<HTMLHeadingElement>;
 }) {
+  const [downloadState, setDownloadState] = useState<"idle" | "downloading" | "error">("idle");
+  const letterRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => letterRequest.current?.abort(), []);
+
   const card = recordCards[result.type];
   const [title, message, tone, icon] =
     statusText[result.record?.status ?? card.missing];
@@ -330,9 +334,44 @@ export function PortalResult({
     timeZoneName: "short",
   }).format(new Date(result.checkedAt));
 
-  function printResult() {
-    window.print();
+  async function downloadVerificationLetter() {
+    if (letterRequest.current) return;
+
+    const request = new AbortController();
+    letterRequest.current = request;
+    setDownloadState("downloading");
+
+    try {
+      const response = await fetch("/api/verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/pdf" },
+        body: JSON.stringify({ type: result.type, query: result.id }),
+        signal: request.signal,
+      });
+      if (!response.ok || response.headers.get("Content-Type") !== "application/pdf") throw new Error();
+
+      const file = await response.blob();
+      if (request.signal.aborted) return;
+
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1]
+        ?? "AIPQ-Verification-Letter.pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setDownloadState("idle");
+    } catch {
+      if (!request.signal.aborted) setDownloadState("error");
+    } finally {
+      letterRequest.current = null;
+    }
   }
+
+  const downloading = downloadState === "downloading";
+  const downloadLabel = downloading ? "Preparing letter…" : "Download verification letter";
 
   return (
     <main>
@@ -344,13 +383,13 @@ export function PortalResult({
               New verification
             </button>
             <button
-              className="result-print-mobile"
+              className="result-download-mobile"
               type="button"
-              aria-label="Print / save result"
-              onClick={printResult}
+              disabled={downloading}
+              onClick={downloadVerificationLetter}
             >
-              <Icon name="print" />
-              Print / save
+              <Icon name="download" />
+              {downloadLabel}
             </button>
           </div>
           <div className="statusbanner">
@@ -373,6 +412,12 @@ export function PortalResult({
             <div className={`alertline alertline--${tone}`}>
               <Icon name={tone === "warn" ? "warning" : "info"} />
               <p>{note}</p>
+            </div>
+          )}
+          {downloadState === "error" && (
+            <div className="alertline alertline--bad" role="alert">
+              <Icon name="warning" />
+              <p>The verification letter could not be downloaded. Please try again.</p>
             </div>
           )}
         </div>
@@ -407,10 +452,11 @@ export function PortalResult({
               <button
                 className="btn btn--navy"
                 type="button"
-                onClick={printResult}
+                disabled={downloading}
+                onClick={downloadVerificationLetter}
               >
-                <Icon name="print" />
-                Print / save result
+                <Icon name="download" />
+                {downloadLabel}
               </button>
             </div>
             {!result.isDemo && (

@@ -64,12 +64,7 @@ const paths = {
     </>
   ),
   back: <path d="m15 6-6 6 6 6" />,
-  print: (
-    <>
-      <path d="M7 8V3h10v5M7 17H4V8h16v9h-3m-2-5h2" />
-      <rect x="7" y="14" width="10" height="7" rx="1" />
-    </>
-  ),
+  download: <path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" />,
   document: (
     <>
       <path d="M14 3H5v18h14V8Zm0 0v5h5M8 12h8m-8 4h8" />
