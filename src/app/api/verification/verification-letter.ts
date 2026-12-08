@@ -12,10 +12,39 @@ const tint = rgb(0.96, 0.97, 0.98);
 const green = rgb(0.12, 0.45, 0.31);
 const amber = rgb(0.57, 0.32, 0.08);
 const red = rgb(0.62, 0.18, 0.18);
-// Coordinates in A4 points, measured from the top of the supplied letterhead.
-const margin = 56.7;
-const continuationTop = 137;
-const bottom = 665;
+// Match the supplied letterhead's 14 mm inset on both sides.
+const margin = (14 * 72) / 25.4;
+// Vertical measurements are in PDF points. The Registrar's sign-off starts at about 706.
+const standardSpacing = {
+  top: 111,
+  continuationTop: 137,
+  bottom: 665,
+  titleOffset: 34,
+  statusOffset: 76,
+  statusHeight: 32,
+  statusGap: 14,
+  paragraphGap: 4,
+  detailsGap: 9,
+  rowPadding: 4,
+  tableTitleHeight: 17,
+  columnHeaderHeight: 20,
+  transcriptGap: 11,
+};
+const transcriptSpacing = {
+  top: 101,
+  continuationTop: 127,
+  bottom: 690,
+  titleOffset: 29,
+  statusOffset: 67,
+  statusHeight: 28,
+  statusGap: 10,
+  paragraphGap: 3,
+  detailsGap: 6,
+  rowPadding: 1.75,
+  tableTitleHeight: 15,
+  columnHeaderHeight: 17,
+  transcriptGap: 9,
+};
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
@@ -172,6 +201,9 @@ export async function createVerificationLetter(result: VerificationResult) {
     centre: "LEARNING CENTRE VERIFICATION LETTER",
     member: "MEMBERSHIP VERIFICATION LETTER",
   }[result.type];
+  const { fields, note, transcript, scope } = getLetterContent(result);
+  const spacing = transcript && transcript.rows.length <= 15 ? transcriptSpacing : standardSpacing;
+  const { bottom, continuationTop } = spacing;
   let page: PDFPage;
   let top = 0;
 
@@ -193,7 +225,7 @@ export async function createVerificationLetter(result: VerificationResult) {
     page.drawPage(letterhead);
     // Soften the watermark where the dynamic fields are printed.
     rectangle(margin, 105, width, bottom - 105, paper, 0.52);
-    top = 111;
+    top = spacing.top;
     if (continued) {
       text(title, margin, top, semibold, 11);
       text(result.reference, margin + width, top, semibold, 11, navy, "right");
@@ -202,10 +234,11 @@ export async function createVerificationLetter(result: VerificationResult) {
   }
 
   function paragraph(value: string, size = 10, x = margin, maxWidth = width, font = regular, color = navy) {
+    const lineHeight = size + spacing.paragraphGap;
     for (const line of wrapText(value, font, size, maxWidth)) {
-      if (top + size + 4 > bottom) newPage(true);
+      if (top + lineHeight > bottom) newPage(true);
       text(line, x, top, font, size, color);
-      top += size + 4;
+      top += lineHeight;
     }
   }
 
@@ -217,9 +250,10 @@ export async function createVerificationLetter(result: VerificationResult) {
     total?: TableCell[],
   ) {
     const lineHeight = 11;
-    const padding = 4;
+    const padding = spacing.rowPadding;
     const size = 9.5;
-    const headingHeight = (heading ? 17 : 0) + (labels ? 20 : 0);
+    const { tableTitleHeight, columnHeaderHeight } = spacing;
+    const headingHeight = (heading ? tableTitleHeight : 0) + (labels ? columnHeaderHeight : 0);
     const continuationStart = continuationTop + headingHeight;
     const entries = (total ? [...rows, total] : rows).map((row) => {
       const isTotal = row === total;
@@ -244,12 +278,12 @@ export async function createVerificationLetter(result: VerificationResult) {
     function tableHeader() {
       if (heading) {
         text(heading, margin, top, semibold, 10);
-        top += 17;
+        top += tableTitleHeight;
       }
       if (labels) {
-        rectangle(margin, top, width, 20, navy);
-        cells(labels.map((label) => [label.toUpperCase()]), semibold, paper, top + padding);
-        top += 20;
+        rectangle(margin, top, width, columnHeaderHeight, navy);
+        cells(labels.map((label) => [label.toUpperCase()]), semibold, paper, top + (columnHeaderHeight - lineHeight) / 2);
+        top += columnHeaderHeight;
       }
     }
 
@@ -282,23 +316,23 @@ export async function createVerificationLetter(result: VerificationResult) {
   }
 
   const [status, description, tone] = statuses[result.record?.status ?? "missing"];
-  const { fields, note, transcript, scope } = getLetterContent(result);
   newPage();
   text("DATE", margin, top, semibold, 8.5, muted);
   text("VERIFICATION REFERENCE", margin + width, top, semibold, 8.5, muted, "right");
   text(date, margin, top + 11, regular, 11);
   text(result.reference, margin + width, top + 11, semibold, 11, navy, "right");
-  text(title, margin + width / 2, top + 34, semibold, 18, navy, "center");
-  text(`Verified ${date}, ${timeFormat.format(checkedAt)} GMT · Official AIPQ register`, margin + width / 2, top + 55, regular, 9.5, muted, "center");
-  top += 76;
+  text(title, margin + width / 2, top + spacing.titleOffset, semibold, 18, navy, "center");
+  text(`Verified ${date}, ${timeFormat.format(checkedAt)} GMT · Official AIPQ register`, margin + width / 2, top + spacing.titleOffset + 21, regular, 9.5, muted, "center");
+  top += spacing.statusOffset;
 
-  rectangle(margin, top, width, 32, tone, 0.1);
+  rectangle(margin, top, width, spacing.statusHeight, tone, 0.1);
   const badge = (result.isDemo ? "DEMO · " + status : status).toUpperCase();
   const badgeWidth = semibold.widthOfTextAtSize(badge, 9) + 18;
-  rectangle(margin + 9, top + 8, badgeWidth, 16, tone);
-  text(badge, margin + 18, top + 10, semibold, 9, paper);
-  text(result.isDemo ? "Sample data for testing." : description, margin + badgeWidth + 18, top + 9, regular, 10);
-  top += 46;
+  const badgeTop = top + (spacing.statusHeight - 16) / 2;
+  rectangle(margin + 9, badgeTop, badgeWidth, 16, tone);
+  text(badge, margin + 18, badgeTop + 2, semibold, 9, paper);
+  text(result.isDemo ? "Sample data for testing." : description, margin + badgeWidth + 18, badgeTop + 1, regular, 10);
+  top += spacing.statusHeight + spacing.statusGap;
 
   paragraph("To whom it may concern,");
   top += 5;
@@ -308,7 +342,7 @@ export async function createVerificationLetter(result: VerificationResult) {
   } else {
     paragraph("This letter confirms that the search below returned no matching record on the official AIPQ register at the date and time shown above.");
   }
-  top += 9;
+  top += spacing.detailsGap;
   table(fields.filter(([, value]) => value != null && value !== ""), [{ fraction: 0.35 }, { fraction: 0.65 }]);
 
   if (note) {
@@ -316,7 +350,7 @@ export async function createVerificationLetter(result: VerificationResult) {
     paragraph(note);
   }
   if (transcript) {
-    top += 11;
+    top += spacing.transcriptGap;
     table(transcript.rows, transcript.columns, transcript.heading, transcript.labels, transcript.total);
   }
   if (scope?.length) {

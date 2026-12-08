@@ -180,6 +180,39 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.match(invalid.headers.get("content-type"), /application\/json/);
   });
 
+  await t.test("fits 15 transcript subjects on one page and paginates 20 subjects", async () => {
+    const fixtureSubjectCount = certificates[certificateReference].subjects.length;
+    const client = new pg.Client({ connectionString: testUrl.href });
+    await client.connect();
+    try {
+      let firstNewSubject = fixtureSubjectCount + 1;
+      for (const [subjectCount, pageCount] of [[15, 1], [20, 2]]) {
+        await client.query(
+          `INSERT INTO aipq.transcript_subjects
+            (certificate_reference, display_order, subject_code, subject_name, grade, credits)
+            SELECT $1, position, 'QA-' || position, 'Transcript subject ' || position, 'Merit', 20
+            FROM generate_series($2::integer, $3::integer) AS subject(position)`,
+          [certificateReference, firstNewSubject, subjectCount],
+        );
+        firstNewSubject = subjectCount + 1;
+
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/pdf" },
+          body: JSON.stringify({ type: "cert", query: certificateReference }),
+        });
+        assert.equal(response.status, 200);
+        const letter = await PDFDocument.load(await response.arrayBuffer());
+        assert.equal(letter.getPageCount(), pageCount);
+      }
+    } finally {
+      await client.query(
+        "DELETE FROM aipq.transcript_subjects WHERE certificate_reference = $1 AND display_order > $2",
+        [certificateReference, fixtureSubjectCount],
+      ).finally(() => client.end());
+    }
+  });
+
   await t.test("preserves existing IDs and prioritizes real centre names", async () => {
     const client = new pg.Client({ connectionString: testUrl.href });
     await client.connect();
