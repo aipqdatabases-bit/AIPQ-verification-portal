@@ -30,7 +30,7 @@ const standardSpacing = {
   columnHeaderHeight: 20,
   transcriptGap: 11,
 };
-const transcriptSpacing = {
+const compactSpacing = {
   top: 101,
   continuationTop: 127,
   bottom: 690,
@@ -202,7 +202,7 @@ export async function createVerificationLetter(result: VerificationResult) {
     member: "MEMBERSHIP VERIFICATION LETTER",
   }[result.type];
   const { fields, note, transcript, scope } = getLetterContent(result);
-  const spacing = transcript && transcript.rows.length <= 15 ? transcriptSpacing : standardSpacing;
+  const spacing = transcript && transcript.rows.length <= 15 ? compactSpacing : standardSpacing;
   const { bottom, continuationTop } = spacing;
   let page: PDFPage;
   let top = 0;
@@ -282,7 +282,8 @@ export async function createVerificationLetter(result: VerificationResult) {
       }
       if (labels) {
         rectangle(margin, top, width, columnHeaderHeight, navy);
-        cells(labels.map((label) => [label.toUpperCase()]), semibold, paper, top + (columnHeaderHeight - lineHeight) / 2);
+        const labelInset = Math.floor((columnHeaderHeight - lineHeight) / 2);
+        cells(labels.map((label) => [label.toUpperCase()]), semibold, paper, top + labelInset);
         top += columnHeaderHeight;
       }
     }
