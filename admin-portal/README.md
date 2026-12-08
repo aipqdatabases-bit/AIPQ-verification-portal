@@ -30,16 +30,21 @@ Run `npm run lint`, `npm run typecheck` and `npm run build` from this folder.
 
 ## Live register browsing on Railway
 
-Put the admin frontend and `VerificationBackend` in the same Railway project and environment. Deploy the updated backend and admin frontend, then configure these server-side variables.
+Keep **Admin portal** and `VerificationBackend` in the same Railway project and environment. Deploy **Admin portal** on a public HTTPS domain under **Settings → Networking → Public Networking**. Use that domain for the access link. The TCP proxy address does not provide HTTPS for the Admin portal.
+
+Configure these server-side variables.
 
 | Variable | Service | Value |
 | --- | --- | --- |
-| `ADMIN_API_URL` | Admin frontend | `http://${{VerificationBackend.RAILWAY_PRIVATE_DOMAIN}}:${{VerificationBackend.PORT}}` |
+| `ADMIN_API_URL` | Admin portal | `http://${{VerificationBackend.RAILWAY_PRIVATE_DOMAIN}}:${{VerificationBackend.PORT}}` |
 | `ADMIN_API_TOKEN` | Both | The same 64-character lowercase hex secret on both services |
-| `ADMIN_GATEWAY_TOKEN` | Admin frontend and the access gateway | A separate 64-character lowercase hex secret |
+| `ADMIN_ACCESS_TOKEN` | Admin portal | A separate 64-character lowercase hex secret for private access links |
+| `ADMIN_ACCESS_ORIGIN` | Admin portal | Optional HTTPS origin, such as `https://admin.example.com`. Defaults to the Railway-provided public domain. |
 
-Generate each token with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep these values in server-side variables.
+Generate each token with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep these values in server-side variables and share the access link only with approved staff.
 
-Configure your trusted access gateway to allow only approved clients, strip any incoming `X-AIPQ-Admin-Access` header, and inject that header with the gateway token after the access check. Forward it on HTML, Next.js navigation and search requests. Configure the gateway to avoid caching admin responses. The app blocks live pages and search when the header is absent or incorrect. Leave `ADMIN_API_URL` unset to run the public demo while the gateway is being configured. The public lookup and PDF flow works in either mode.
+After deploying, open `https://<admin-https-host>/unlock#key=<ADMIN_ACCESS_TOKEN>` in your browser. The portal removes the key from the address and opens the live workspace for eight hours. Reopen the access link when the session expires. Changing `ADMIN_ACCESS_TOKEN` and redeploying revokes existing links and sessions.
+
+If you already use a trusted access gateway, it can continue to strip incoming `X-AIPQ-Admin-Access` headers and inject its configured `ADMIN_GATEWAY_TOKEN` after the access check. Leave `ADMIN_API_URL` unset for demo mode. Public lookup and PDF downloads work in either mode.
 
 The live workspace supports paginated and filtered reads of certificates, learning centres and memberships, certificate transcripts, register totals and a programme list derived from issued certificates. Live counts and lists exclude seeded demo records. The CSV import, fraud queue, audit history, verification traffic chart and role switcher are demo features. The workbook importer remains available through the backend CLI.

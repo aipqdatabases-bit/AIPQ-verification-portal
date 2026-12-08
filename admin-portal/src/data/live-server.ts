@@ -1,20 +1,17 @@
 import "server-only";
 
-import { timingSafeEqual } from "node:crypto";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { LiveRegister, WorkspaceMode } from "@/domain/live";
-
-function validToken(value: string | null | undefined): value is string {
-  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-}
+import { adminAccessConfig, adminCookie, isAdminHttpsRequest, matchesToken, validAdminSession, validToken } from "./admin-access";
 
 export async function getWorkspaceMode(): Promise<WorkspaceMode> {
   if (!process.env.ADMIN_API_URL) return "demo";
-  const expected = process.env.ADMIN_GATEWAY_TOKEN;
-  const supplied = (await headers()).get("x-aipq-admin-access");
-  if (!validToken(expected) || !validToken(supplied)
-    || !timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))) return "locked";
-  return "live";
+  const incoming = await headers();
+  if (matchesToken(process.env.ADMIN_GATEWAY_TOKEN, incoming.get("x-aipq-admin-access"))) return "live";
+
+  const config = adminAccessConfig();
+  if (!config || !isAdminHttpsRequest(incoming, config)) return "locked";
+  return validAdminSession(config, (await cookies()).get(adminCookie)?.value) ? "live" : "locked";
 }
 
 export async function readLive<T>(resource: LiveRegister | "overview" | "search", params?: URLSearchParams) {
