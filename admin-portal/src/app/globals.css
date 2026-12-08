@@ -232,6 +232,8 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .subject-fields legend { padding: 0 4px; color: var(--muted); font-size: 13px; }
 .subject-fields button { margin-bottom: 2px; }
 .search-results { display: grid; margin-top: 12px; }
+.live-search-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-search-form .search-box { flex: 1 1 220px; }
 .search-results > p { padding: 8px 3px; }
 .search-result, .account-option { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); background: white; padding: 9px 11px; border-radius: 7px; margin-bottom: 6px; }
 .search-result { justify-content: space-between; }

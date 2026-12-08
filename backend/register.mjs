@@ -2,7 +2,7 @@ import { Pool } from "pg";
 
 let pool;
 
-function registerPool() {
+export function registerPool() {
   if (pool) return pool;
 
   const connectionString = process.env.DATABASE_URL;
@@ -24,7 +24,7 @@ export async function closeRegisterPool() {
   await pool?.end();
 }
 
-export async function findRecord(type, id, value) {
+export async function findRecord(type, id, value, { liveOnly = false } = {}) {
   const pool = registerPool();
   switch (type) {
     case "cert": {
@@ -57,8 +57,8 @@ export async function findRecord(type, id, value) {
           ), '[]'::jsonb)
         )) AS record
         FROM aipq.certificates AS certificate
-        WHERE certificate.reference_number = $1`,
-        [id],
+        WHERE certificate.reference_number = $1 AND (NOT $2 OR NOT certificate.is_demo)`,
+        [id, liveOnly],
       );
       const match = rows[0];
       return { type, id, record: match?.record, isDemo: match?.is_demo || undefined };
@@ -77,11 +77,12 @@ export async function findRecord(type, id, value) {
           'suspendNote', suspension_note
         )) AS record
         FROM aipq.learning_centres
-        WHERE approval_id = $1
-          OR strpos(lower(regexp_replace(name, '[[:space:]]+', ' ', 'g')), lower($2)) > 0
+        WHERE (approval_id = $1
+          OR (NOT $3 AND strpos(lower(regexp_replace(name, '[[:space:]]+', ' ', 'g')), lower($2)) > 0))
+          AND (NOT $3 OR NOT is_demo)
         ORDER BY (approval_id = $1) DESC, is_demo, approval_id
         LIMIT 1`,
-        [id, name],
+        [id, name, liveOnly],
       );
       const match = rows[0];
       return {
@@ -104,8 +105,8 @@ export async function findRecord(type, id, value) {
           'inactiveNote', inactive_note
         )) AS record
         FROM aipq.memberships
-        WHERE membership_number = $1`,
-        [id],
+        WHERE membership_number = $1 AND (NOT $2 OR NOT is_demo)`,
+        [id, liveOnly],
       );
       const match = rows[0];
       return { type, id, record: match?.record, isDemo: match?.is_demo || undefined };

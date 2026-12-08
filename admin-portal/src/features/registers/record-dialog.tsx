@@ -5,7 +5,8 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { adminRepository } from "@/data/browser-repository";
 import type { AdminRecord, RecordInput, Register, Subject } from "@/domain/admin";
 import { registers } from "@/domain/registers";
-import { formatDate, Modal, StatusBadge } from "@/components/ui";
+import { Modal } from "@/components/ui";
+import { RecordDetails } from "./record-details";
 
 export function RecordDialog({ register, record, editable, close, saved }: {
   register: Register; record?: AdminRecord; editable: boolean; close: () => void; saved: () => void;
@@ -105,22 +106,7 @@ export function RecordDialog({ register, record, editable, close, saved }: {
         </form>
       ) : record && (
         <>
-          <div className="modal-body">
-            <div className="record-title"><h3>{record.name}</h3><StatusBadge status={record.status} /></div>
-            <dl className="detail-grid">
-              <div><dt>{definition.summary}</dt><dd>{record.summary}</dd></div>
-              <div><dt>{definition.date}</dt><dd>{formatDate(record.date)}</dd></div>
-              {visibleFields.filter(({ key }) => record.details[key]).map(({ key, label, type }) => (
-                <div key={key} className={type === "textarea" ? "full-span" : undefined}><dt>{label}</dt><dd>{type === "date" ? formatDate(record.details[key]) : record.details[key]}</dd></div>
-              ))}
-            </dl>
-            {record.subjects.length > 0 && (
-              <div className="subject-editor"><h3>Transcript subjects</h3><div className="table-scroll"><table>
-                <thead><tr><th>Subject</th><th>Code</th><th>Grade</th><th>Credits</th></tr></thead>
-                <tbody>{record.subjects.map((subject) => <tr key={subject.key}><td>{subject.name}</td><td>{subject.code || "—"}</td><td>{subject.grade}</td><td>{subject.credits || "—"}</td></tr>)}</tbody>
-              </table></div></div>
-            )}
-          </div>
+          <RecordDetails register={register} record={record} />
           <div className="modal-footer"><button type="button" onClick={close} className="button secondary">Close</button>{editable && <button type="button" className="button primary" onClick={() => setEditing(true)}><Pencil size={16} /> Edit record</button>}</div>
         </>
       )}

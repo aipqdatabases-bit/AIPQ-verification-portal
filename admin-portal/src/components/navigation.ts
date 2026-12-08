@@ -1,10 +1,11 @@
 import {
-  Award, BookOpen, Building2, ClipboardList, FileUp, LayoutDashboard, ShieldAlert, Users, UserRoundCog,
+  Award, BookOpen, Building2, ClipboardList, FileUp, LayoutDashboard, ShieldAlert, ShieldCheck, Users, UserRoundCog,
 } from "lucide-react";
 import type { Section } from "@/domain/admin";
 
 export const navigation = {
   overview: { title: "Overview", icon: LayoutDashboard },
+  verify: { title: "Verify a record", icon: ShieldCheck },
   certificates: { title: "Certificates", icon: Award },
   centres: { title: "Learning centres", icon: Building2 },
   memberships: { title: "Memberships", icon: Users },

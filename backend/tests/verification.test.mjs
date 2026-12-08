@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 import { promisify } from "node:util";
@@ -48,7 +48,7 @@ async function verify(endpoint, type, query, expectedStatus = 200) {
   return response.json();
 }
 
-test("the portal uses the separate verification backend and PostgreSQL register", { timeout: 45_000 }, async (t) => {
+test("the portal uses the separate verification backend and PostgreSQL register", { timeout: 120_000 }, async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL, "Set TEST_DATABASE_URL to a local PostgreSQL server with CREATE DATABASE access.");
   const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
   await admin.connect();
@@ -77,8 +77,9 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
   assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql/);
 
+  const adminToken = randomBytes(32).toString("hex");
   backend = spawn(process.execPath, ["server.mjs"], {
-    env: { ...env, PORT: "0", HOST: "127.0.0.1" },
+    env: { ...env, PORT: "0", HOST: "127.0.0.1", ADMIN_API_TOKEN: adminToken },
     stdio: ["ignore", "pipe", "inherit"],
     windowsHide: true,
   });
@@ -135,6 +136,44 @@ test("the portal uses the separate verification backend and PostgreSQL register"
         assert.equal(result.isDemo, true);
         assert.deepEqual(result.record, record);
       }
+    }
+  });
+
+  await t.test("protects live admin reads and excludes demo records", async () => {
+    async function read(resource, expectedStatus = 200) {
+      const response = await fetch(`${backendOrigin}/api/admin/${resource}`, {
+        headers: { "X-AIPQ-Admin-Token": adminToken },
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(response.status, expectedStatus);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      return response.json();
+    }
+
+    const reference = new URLSearchParams({ reference: certificateReference });
+    assert.equal((await fetch(`${backendOrigin}/api/admin/certificates`)).status, 404);
+    assert.deepEqual(await read("certificates"), { records: [], total: 0, page: 1, limit: 20 });
+    await read(`certificates?${reference}`, 404);
+    await read("memberships?status=revoked", 400);
+    assert.equal((await fetch(`${backendOrigin}/api/admin/certificates`, {
+      method: "POST", headers: { "X-AIPQ-Admin-Token": adminToken },
+    })).status, 405);
+
+    const connection = new pg.Client({ connectionString: testUrl.href });
+    await connection.connect();
+    try {
+      await connection.query("UPDATE aipq.certificates SET is_demo = false WHERE reference_number = $1", [certificateReference]);
+      const page = await read("certificates?q=DEMO1&status=valid&limit=1");
+      assert.equal(page.total, 1);
+      assert.equal(page.records[0].reference, certificateReference);
+      assert.deepEqual((await read("certificates?page=2&limit=1")).records, []);
+      assert.deepEqual((await read(`certificates?${reference}`)).record.record, certificates[certificateReference]);
+      assert.deepEqual((await read("overview")).totals, { certificates: { valid: 1 }, centres: {}, memberships: {} });
+      assert.deepEqual((await read("search?q=Diploma+in+Business+Administration")).results.map(({ register }) => register), ["certificates", "programmes"]);
+      assert.equal((await read("programmes")).records[0].reference, certificates[certificateReference].progCode);
+    } finally {
+      await connection.query("UPDATE aipq.certificates SET is_demo = true WHERE reference_number = $1", [certificateReference]);
+      await connection.end();
     }
   });
 

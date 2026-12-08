@@ -4,13 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { statusTone } from "@/domain/registers";
 
-export const dateFormat = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
-});
-
-export function formatDate(value: string) {
-  return dateFormat.format(new Date(value));
-}
+export { formatDate } from "./dates";
 
 export function StatusBadge({ status }: { status: string }) {
   return <span className={`status-badge tone-${statusTone(status)}`}>{status}</span>;

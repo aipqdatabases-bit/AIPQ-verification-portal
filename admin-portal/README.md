@@ -24,9 +24,22 @@ Run `npm run lint`, `npm run typecheck` and `npm run build` from this folder.
 - Download the certificate import template, preview a CSV, and commit the batch to the demo register.
 - Changes and role selection persist in this browser. Clear the site's browser storage to restore the fixtures. Use fictional information in this workspace.
 
-## Backend integration
+## Live verification
 
-- `src/app` defines routing, metadata and the shared layout.
-- `src/components` contains the shell, navigation and shared UI. `src/features` contains the dashboard, register and operations screens.
-- `src/domain` defines register types, validation and the repository interface. Update these input models and validators alongside the eventual admin API.
-- `src/data` contains fixtures, the browser repository and its React subscription. Connect the screens through the repository boundary. Move session and role enforcement to the server and replace browser storage with authenticated admin endpoints. Treat demo audit entries and traffic figures as fixtures when wiring live history and metrics.
+**Verify a record** calls the public portal's verification endpoint through a same-origin route. Set `VERIFICATION_PORTAL_URL` to the public Next.js portal origin at runtime. If omitted, the proxy uses `NEXT_PUBLIC_VERIFICATION_PORTAL_URL`. The public Next.js portal generates the PDF letter and performs a fresh lookup when it generates the letter.
+
+## Live register browsing on Railway
+
+Put the admin frontend and `VerificationBackend` in the same Railway project and environment. Deploy the updated backend and admin frontend, then configure these server-side variables.
+
+| Variable | Service | Value |
+| --- | --- | --- |
+| `ADMIN_API_URL` | Admin frontend | `http://${{VerificationBackend.RAILWAY_PRIVATE_DOMAIN}}:${{VerificationBackend.PORT}}` |
+| `ADMIN_API_TOKEN` | Both | The same 64-character lowercase hex secret on both services |
+| `ADMIN_GATEWAY_TOKEN` | Admin frontend and the access gateway | A separate 64-character lowercase hex secret |
+
+Generate each token with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep these values in server-side variables.
+
+Configure your trusted access gateway to allow only approved clients, strip any incoming `X-AIPQ-Admin-Access` header, and inject that header with the gateway token after the access check. Forward it on HTML, Next.js navigation and search requests. Configure the gateway to avoid caching admin responses. The app blocks live pages and search when the header is absent or incorrect. Leave `ADMIN_API_URL` unset to run the public demo while the gateway is being configured. The public lookup and PDF flow works in either mode.
+
+The live workspace supports paginated and filtered reads of certificates, learning centres and memberships, certificate transcripts, register totals and a programme list derived from issued certificates. Live counts and lists exclude seeded demo records. The CSV import, fraud queue, audit history, verification traffic chart and role switcher are demo features. The workbook importer remains available through the backend CLI.
