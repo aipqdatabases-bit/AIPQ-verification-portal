@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleHelp, LogOut, Menu, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleHelp, LogOut, Search } from "lucide-react";
 import type { Register, Section } from "@/domain/admin";
 import { isLiveRegister, statusLabel, type AdminUser, type SearchResult } from "@/domain/live";
 import { canView, registers, staff } from "@/domain/registers";
@@ -12,8 +12,28 @@ import { adminRepository } from "@/data/browser-repository";
 import { useAdmin } from "@/data/use-admin";
 import { navigation, navigationGroups } from "./navigation";
 import { Modal, StatusBadge } from "./ui";
+import { Sidebar, SidebarBody, SidebarLink, useSidebar } from "./ui/sidebar";
 
-const publicPortal = process.env.NEXT_PUBLIC_VERIFICATION_PORTAL_URL || "http://localhost:3000";
+function SidebarBrand({ close }: { close: () => void }) {
+  const { open } = useSidebar();
+  return (
+    <Link href="/" aria-label="AIPQ overview" onClick={close}
+      className={`flex h-10 items-center overflow-hidden rounded-md bg-[#0d203e] ${open ? "w-48 px-2" : "-ml-1 w-9 px-1"}`}>
+      <Image className="h-auto max-w-none shrink-0" src="/brand/aipq-footer.svg"
+        width={open ? 176 : 106} height={open ? 49 : 29} alt="" priority />
+    </Link>
+  );
+}
+
+function SidebarGroup({ label, children }: { label: string; children: ReactNode }) {
+  const { open } = useSidebar();
+  return (
+    <div className="mt-5">
+      <p aria-hidden={!open} className={`mb-2 whitespace-pre text-[11px] font-bold tracking-widest text-neutral-600 dark:text-neutral-300 ${open ? "" : "invisible"}`}>{label}</p>
+      {children}
+    </div>
+  );
+}
 
 export function AdminShell({ children, workspace: access }: {
   children: ReactNode;
@@ -23,7 +43,7 @@ export function AdminShell({ children, workspace: access }: {
   const pathname = usePathname();
   const router = useRouter();
   const workspace = useAdmin();
-  const active = pathname === "/" ? "overview" : pathname.slice(1) as Section | "verify";
+  const active = pathname === "/" ? "overview" : pathname.slice(1) as Section;
   const current = staff.find((account) => account.role === workspace.role)!;
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"search" | "account" | null>(null);
@@ -97,55 +117,40 @@ export function AdminShell({ children, workspace: access }: {
   function navLink(section: keyof typeof navigation) {
     const { title, icon: Icon } = navigation[section];
     return (
-      <Link
+      <SidebarLink
         key={section}
-        href={section === "overview" ? "/" : `/${section}`}
+        link={{ href: section === "overview" ? "/" : `/${section}`, label: title, icon: <Icon size={18} aria-hidden="true" /> }}
         prefetch={mode === "demo" ? undefined : false}
-        className="nav-link"
+        className="relative z-0 h-10 rounded-md text-neutral-700 dark:text-neutral-200 before:absolute before:inset-y-0 before:-inset-x-1 before:-z-10 before:rounded-md hover:before:bg-neutral-200 dark:hover:before:bg-neutral-700 aria-[current=page]:font-bold aria-[current=page]:before:bg-blue-100 dark:aria-[current=page]:before:bg-neutral-600"
         aria-current={active === section ? "page" : undefined}
         onClick={() => setMenu(false)}
-      >
-        <Icon size={18} /><span>{title}</span>
-        {section === "reports" && reportCount > 0 && <span className="nav-count">{reportCount}</span>}
-      </Link>
+        badge={section === "reports" && reportCount > 0 && <span className="ml-auto rounded-full bg-neutral-200 px-2 text-xs dark:bg-neutral-700">{reportCount}</span>}
+      />
     );
   }
 
   return (
     <div className="shell">
       <a href="#main" className="skip-link">Skip to content</a>
-      {menu && <button type="button" className="mobile-scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
-      <aside className={`sidebar${menu ? " sidebar-open" : ""}`} id="primary-navigation">
-        <button type="button" className="icon-button mobile-close" aria-label="Dismiss navigation" onClick={() => setMenu(false)}><X /></button>
-        <Link href="/" className="brand" onClick={() => setMenu(false)}>
-          <Image src="/brand/aipq-footer.svg" width={188} height={52} alt="American Institute of Professional Qualifications" priority />
-        </Link>
-        <nav className="navigation" aria-label="Administration">
+      <Sidebar open={menu} setOpen={setMenu}>
+        <SidebarBody className="sticky top-0 z-40 h-dvh self-start overflow-x-hidden overflow-y-auto border-r border-neutral-200 dark:border-neutral-700">
+          <SidebarBrand close={() => setMenu(false)} />
+          <nav className="mt-6 flex-1" aria-label="Administration">
           {navLink("overview")}
-          {navLink("verify")}
           {navigationGroups.map(({ label, sections }) => {
             const visible = sections.filter((section) =>
-              live ? isLiveRegister(section) || (access.user.role === "admin" && ["team", "audit", "bulk-import", "system"].includes(section))
+              live ? isLiveRegister(section) || (access.user.role === "admin" && ["team", "audit", "bulk-import"].includes(section))
                 : canView(workspace.role, section));
             return visible.length > 0 && (
-              <div className="nav-group" key={label}>
-                <p>{label}</p>
-                {visible.map(navLink)}
-              </div>
+              <SidebarGroup label={label} key={label}>{visible.map(navLink)}</SidebarGroup>
             );
           })}
-        </nav>
-        <div className="sidebar-footer">
-          <a href={publicPortal} target="_blank" rel="noreferrer" className="nav-link public-link">
-            <ArrowUpRight size={17} /><span>Public verification portal</span>
-          </a>
-          <div className="workspace-label"><span /> {mode === "demo" ? "Demo workspace" : "Live workspace"}</div>
-        </div>
-      </aside>
+          </nav>
+        </SidebarBody>
+      </Sidebar>
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">
-            <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" aria-controls="primary-navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
             <span className="breadcrumb-root">Administration</span><ChevronRight className="breadcrumb-root" size={13} />
             <strong>{navigation[active]?.title ?? "Page"}</strong>
           </div>
@@ -168,7 +173,7 @@ export function AdminShell({ children, workspace: access }: {
         </header>
         <main className="content" id="main">
           {signOutError && <p className="form-error" role="alert">{signOutError}</p>}
-          {mode !== "demo" || active === "overview" || active === "verify" || !Object.hasOwn(navigation, active) || canView(workspace.role, active)
+          {mode !== "demo" || active === "overview" || !Object.hasOwn(navigation, active) || canView(workspace.role, active)
             ? children
             : <div className="panel empty-state"><h1>Access restricted</h1><p>This section is unavailable for your demo role.</p><Link href="/" className="button secondary">Back to overview</Link></div>}
         </main>
@@ -216,7 +221,7 @@ export function AdminShell({ children, workspace: access }: {
                 onClick={async () => {
                   await adminRepository.execute({ type: "switch-role", role: account.role });
                   setDialog(null);
-                  if (active !== "overview" && active !== "verify" && !canView(account.role, active)) router.push("/");
+                  if (active !== "overview" && !canView(account.role, active)) router.push("/");
                 }}
               >
                 <span className="avatar">{account.initials}</span>

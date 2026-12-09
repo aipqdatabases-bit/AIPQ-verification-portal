@@ -100,7 +100,7 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
           <section className="panel" aria-labelledby="team-add-user">
             <div className="panel-heading"><div>
               <h2 id="team-add-user">Add user</h2>
-              <p>Staff can use the live registers and verify records.</p>
+              <p>Staff can browse the live registers and view record details.</p>
             </div></div>
             <form className="account-form team-form" method="post" onSubmit={addUser}>
               <label htmlFor="staff-email">Email address</label>
@@ -122,7 +122,7 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
         <div className="panel-heading"><h2>Workspace permissions</h2></div>
         <dl className="modal-body admin-private-details">
           <div><dt>Administrator</dt><dd>Manage certificates, programmes, centres, memberships, CSV operations, the audit log, and staff accounts.</dd></div>
-          <div><dt>Staff</dt><dd>Browse the live registers and verify records.</dd></div>
+          <div><dt>Staff</dt><dd>Browse the live registers and view record details.</dd></div>
         </dl>
       </section>
     </>

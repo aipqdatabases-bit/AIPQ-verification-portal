@@ -9,17 +9,15 @@ import { BulkImport } from "@/features/operations/bulk-import";
 import { LiveTeam } from "@/features/operations/live-team";
 import { LiveAudit } from "@/features/operations/live-audit";
 import { LiveImport } from "@/features/operations/live-import";
-import { SystemSecurity } from "@/features/operations/system-security";
 import { RegisterPage } from "@/features/registers/register-page";
 import { LiveRegisterPage } from "@/features/registers/live-register-page";
-import { VerificationPage } from "@/features/verification/verification-page";
 
 type Props = {
   params: Promise<{ section: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-function isSection(section: string): section is Section | "verify" {
+function isSection(section: string): section is Section {
   return section !== "overview" && Object.hasOwn(navigation, section);
 }
 
@@ -33,7 +31,6 @@ export default async function SectionPage({ params, searchParams }: Props) {
   const { section } = await params;
   if (!isSection(section)) notFound();
   const workspace = await requireWorkspace();
-  if (section === "verify") return <VerificationPage />;
   if (workspace.mode === "live") {
     const isAdmin = workspace.user.role === "admin";
     if (isAdmin) {
@@ -43,12 +40,10 @@ export default async function SectionPage({ params, searchParams }: Props) {
       }
       if (section === "audit") return <LiveAudit filters={await searchParams} />;
       if (section === "bulk-import") return <LiveImport />;
-      if (section === "system") return <SystemSecurity />;
     }
     if (!isLiveRegister(section)) notFound();
     return <LiveRegisterPage register={section} filters={await searchParams} isAdmin={isAdmin} />;
   }
-  if (section === "system") notFound();
   if (section === "audit") return <AuditPage />;
   if (section === "team") return <TeamPage />;
   if (section === "bulk-import") return <BulkImport />;

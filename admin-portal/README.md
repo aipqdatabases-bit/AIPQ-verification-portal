@@ -1,6 +1,6 @@
 # AIPQ administration portal
 
-Standalone Next.js App Router frontend for managing the AIPQ public verification registers. The initial administrator is `aipqdatabases@gmail.com`. The administrator manages live records, CSV batches, staff access, and the audit log. Staff can browse the registers and verify records.
+Standalone Next.js App Router frontend for managing the AIPQ public verification registers. The initial administrator is `aipqdatabases@gmail.com`. The administrator manages live records, CSV batches, staff access, and the audit log. Staff can browse the registers and view record details.
 
 ## Run locally
 
@@ -19,7 +19,7 @@ npm run db:migrate
 npm --prefix backend start
 ~~~
 
-In a second terminal run `npm --prefix admin-portal run dev` and open [localhost:3001/login](http://localhost:3001/login). Sign in with the initial administrator email and the password you set. Start the public portal on [localhost:3000](http://localhost:3000) for **Verify a record** and PDF downloads.
+In a second terminal run `npm --prefix admin-portal run dev` and open [localhost:3001/login](http://localhost:3001/login). Sign in with the initial administrator email and the password you set. Start the public portal on [localhost:3000](http://localhost:3000) to open certificate verification links.
 
 The migration creates the initial account once. After it succeeds, you can remove `ADMIN_BOOTSTRAP_PASSWORD` from the backend environment. Subsequent runs preserve the stored password.
 
@@ -37,7 +37,7 @@ For local fixture workflows, set `ADMIN_DEMO_MODE=true` in `.env.local`, remove 
 
 ## Live verification
 
-**Verify a record** calls the public portal's verification endpoint through a same-origin route. Set `VERIFICATION_PORTAL_URL` to the public Next.js portal origin at runtime. If omitted, the proxy uses `NEXT_PUBLIC_VERIFICATION_PORTAL_URL`. The public Next.js portal generates the PDF letter and performs a fresh lookup when it generates the letter.
+The certificate detail page can open the current result on the public verification portal or download a QR code. Set `VERIFICATION_PORTAL_URL` to the public Next.js portal origin at runtime. If omitted, the portal uses `NEXT_PUBLIC_VERIFICATION_PORTAL_URL`.
 
 ### Issue and manage live records
 
@@ -65,6 +65,6 @@ Configure these server-side variables.
 | `ADMIN_BOOTSTRAP_PASSWORD` | VerificationBackend | Initial administrator password, 15 to 128 characters. Required for the first live admin migration. |
 | `ADMIN_ACCESS_ORIGIN` | Admin portal | HTTPS origin, such as `https://admin.example.com`. Defaults to the Railway public domain. Set it explicitly for the hostname staff use if the service has multiple domains. |
 | `VERIFICATION_PORTAL_URL` | Admin portal | Public verification portal origin used for record verification and PDF downloads |
-| `NEXT_PUBLIC_VERIFICATION_PORTAL_URL` | Admin portal | Public verification portal origin used in the sidebar link |
+| `NEXT_PUBLIC_VERIFICATION_PORTAL_URL` | Admin portal | Fallback public verification portal origin |
 
-Deploy the backend first so the pre-deploy command applies the database migrations. Deploy the public verification portal to add QR lookups, then deploy the Admin portal. Open the admin HTTPS `/login` page and confirm that the administrator can manage registers, export a filtered list, and run the audit integrity check. Check an existing verification reference and a new QR link through the public portal. Sign in with a staff account to confirm that it can browse and verify records. Sessions expire after eight hours and end immediately on sign-out or account deactivation.
+Deploy the backend first so the pre-deploy command applies the database migrations. Deploy the public verification portal to add QR lookups, then deploy the Admin portal. Open the admin HTTPS `/login` page and confirm that the administrator can manage registers, export a filtered list, and run the audit integrity check. Check an existing verification reference and a new QR link through the public portal. Sign in with a staff account to confirm that it can browse records. Sessions expire after eight hours and end immediately on sign-out or account deactivation.

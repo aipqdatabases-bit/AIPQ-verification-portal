@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, Award, Bell, Building2, ShieldCheck, Users } from "lucide-react";
+import { ArrowUpRight, Award, Bell, Building2, Users } from "lucide-react";
 import { PageHeading } from "@/components/ui";
 import { readLive } from "@/data/live-server";
 import { statusLabel, type AuditResults, type DashboardDetails, type OverviewResult } from "@/domain/live";
@@ -20,10 +20,7 @@ export async function LiveDashboard({ isAdmin }: { isAdmin: boolean }) {
   return (
     <>
       <PageHeading title="Verification overview" description="Current totals and statuses from the public verification register." actions={
-        <>
-          {isAdmin && <Link className="button primary" href="/certificates?new=1">Issue certificate</Link>}
-          <Link className={`button ${isAdmin ? "secondary" : "primary"}`} href="/verify"><ShieldCheck size={18} /> Verify a record</Link>
-        </>
+        isAdmin && <Link className="button primary" href="/certificates?new=1">Issue certificate</Link>
       } />
       {data ? (
         <div className="stat-grid">
