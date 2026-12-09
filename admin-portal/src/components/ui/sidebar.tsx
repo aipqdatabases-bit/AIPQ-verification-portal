@@ -34,12 +34,15 @@ export function Sidebar(props: SidebarProps) {
 }
 
 type BodyProps = Omit<ComponentProps<typeof motion.div>, "children"> & { children?: ReactNode };
-type MobileProps = Pick<BodyProps, "children" | "className">;
+type MobileProps = Pick<BodyProps, "children" | "className"> & { barClassName?: string };
 
-export function SidebarBody({ mobileClassName, ...props }: BodyProps & { mobileClassName?: string }) {
+export function SidebarBody({ mobileClassName, mobileBarClassName, ...props }: BodyProps & {
+  mobileClassName?: string;
+  mobileBarClassName?: string;
+}) {
   return <>
     <DesktopSidebar {...props} />
-    <MobileSidebar className={mobileClassName}>{props.children}</MobileSidebar>
+    <MobileSidebar className={mobileClassName} barClassName={mobileBarClassName}>{props.children}</MobileSidebar>
   </>;
 }
 
@@ -67,7 +70,7 @@ export function DesktopSidebar({ className, children, ...props }: BodyProps) {
   );
 }
 
-export function MobileSidebar({ className, children }: MobileProps) {
+export function MobileSidebar({ className, barClassName, children }: MobileProps) {
   const { open, setOpen } = useSidebar();
   const reduced = useReducedMotion();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,7 +88,7 @@ export function MobileSidebar({ className, children }: MobileProps) {
   }, [setOpen]);
 
   return (
-    <div className="h-10 px-4 py-4 flex flex-row md:hidden items-center justify-between bg-neutral-100 dark:bg-neutral-800 w-full">
+    <div className={cn("h-10 px-4 py-4 flex flex-row md:hidden items-center justify-between bg-neutral-100 dark:bg-neutral-800 w-full", barClassName)}>
       <div className="flex justify-end z-20 w-full">
         <button type="button" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}
           className="inline-flex size-8 items-center justify-center border-0 bg-transparent p-0 text-neutral-800 dark:text-neutral-200"><IconMenu2 /></button>

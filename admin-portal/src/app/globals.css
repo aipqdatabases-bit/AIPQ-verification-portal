@@ -53,6 +53,19 @@ button:disabled { opacity: .48; cursor: default; }
 .nowrap { white-space: nowrap; }
 
 .shell { display: flex; flex-direction: column; min-height: 100dvh; }
+.admin-sidebar { background: linear-gradient(162deg, #102441 0%, #0b1d37 65%, #102742 100%); color: #d9e3f2; }
+.admin-sidebar button { color: inherit; }
+.admin-sidebar-group { color: #9aabc3; }
+.admin-sidebar-link { color: #d9e3f2; }
+.admin-sidebar-link > span { color: inherit; }
+.admin-sidebar-link svg { color: #9db3d0; }
+.admin-sidebar-link:hover { color: white; }
+.admin-sidebar-link:hover::before { background: #ffffff0e; }
+.admin-sidebar-link[aria-current="page"] { color: var(--gold); font-weight: 650; }
+.admin-sidebar-link[aria-current="page"]::before { background: #263b57; box-shadow: inset 3px 0 var(--gold); }
+.admin-sidebar-link[aria-current="page"] svg { color: inherit; }
+.admin-sidebar-link > .admin-sidebar-count { background: #e6c37c26; color: #f3d899; font-weight: 650; }
+.admin-sidebar :focus-visible { outline-color: var(--gold); }
 .workspace { display: flex; flex: 1; min-width: 0; flex-direction: column; min-height: 100dvh; }
 @media (min-width: 48rem) { .shell { flex-direction: row; } }
 .topbar {

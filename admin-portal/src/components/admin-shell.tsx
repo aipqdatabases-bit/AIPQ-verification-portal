@@ -18,7 +18,7 @@ function SidebarBrand({ close }: { close: () => void }) {
   const { open } = useSidebar();
   return (
     <Link href="/" aria-label="AIPQ overview" onClick={close}
-      className={`flex h-10 items-center overflow-hidden rounded-md bg-[#0d203e] ${open ? "w-48 px-2" : "-ml-1 w-9 px-1"}`}>
+      className={`flex h-10 items-center overflow-hidden rounded-md ${open ? "w-48 px-2" : "-ml-1 w-9 px-1"}`}>
       <Image className="h-auto max-w-none shrink-0" src="/brand/aipq-footer.svg"
         width={open ? 176 : 106} height={open ? 49 : 29} alt="" priority />
     </Link>
@@ -29,7 +29,7 @@ function SidebarGroup({ label, children }: { label: string; children: ReactNode 
   const { open } = useSidebar();
   return (
     <div className="mt-5">
-      <p aria-hidden={!open} className={`mb-2 whitespace-pre text-[11px] font-bold tracking-widest text-neutral-600 dark:text-neutral-300 ${open ? "" : "invisible"}`}>{label}</p>
+      <p aria-hidden={!open} className={`admin-sidebar-group mb-2 whitespace-pre text-[11px] font-bold tracking-widest ${open ? "" : "invisible"}`}>{label}</p>
       {children}
     </div>
   );
@@ -121,10 +121,10 @@ export function AdminShell({ children, workspace: access }: {
         key={section}
         link={{ href: section === "overview" ? "/" : `/${section}`, label: title, icon: <Icon size={18} aria-hidden="true" /> }}
         prefetch={mode === "demo" ? undefined : false}
-        className="relative z-0 h-10 rounded-md text-neutral-700 dark:text-neutral-200 before:absolute before:inset-y-0 before:-inset-x-1 before:-z-10 before:rounded-md hover:before:bg-neutral-200 dark:hover:before:bg-neutral-700 aria-[current=page]:font-bold aria-[current=page]:before:bg-blue-100 dark:aria-[current=page]:before:bg-neutral-600"
+        className="admin-sidebar-link relative z-0 h-10 rounded-md before:absolute before:inset-y-0 before:-inset-x-1 before:-z-10 before:rounded-md"
         aria-current={active === section ? "page" : undefined}
         onClick={() => setMenu(false)}
-        badge={section === "reports" && reportCount > 0 && <span className="ml-auto rounded-full bg-neutral-200 px-2 text-xs dark:bg-neutral-700">{reportCount}</span>}
+        badge={section === "reports" && reportCount > 0 && <span className="admin-sidebar-count ml-auto rounded-full px-2 text-xs">{reportCount}</span>}
       />
     );
   }
@@ -133,7 +133,8 @@ export function AdminShell({ children, workspace: access }: {
     <div className="shell">
       <a href="#main" className="skip-link">Skip to content</a>
       <Sidebar open={menu} setOpen={setMenu}>
-        <SidebarBody className="sticky top-0 z-40 h-dvh self-start overflow-x-hidden overflow-y-auto border-r border-neutral-200 dark:border-neutral-700">
+        <SidebarBody className="admin-sidebar sticky top-0 z-40 h-dvh self-start overflow-x-hidden overflow-y-auto"
+          mobileClassName="admin-sidebar" mobileBarClassName="admin-sidebar">
           <SidebarBrand close={() => setMenu(false)} />
           <nav className="mt-6 flex-1" aria-label="Administration">
           {navLink("overview")}
