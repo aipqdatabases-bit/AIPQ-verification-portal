@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 import "../env.mjs";
+import { bootstrapAdmin, BootstrapPasswordError } from "../admin-accounts.mjs";
 
 const migrationsDirectory = new URL("./migrations/", import.meta.url);
 
@@ -47,11 +48,14 @@ async function migrate(connectionString) {
       );
     }
 
+    currentMigration = undefined;
+    await bootstrapAdmin(client, process.env.ADMIN_BOOTSTRAP_PASSWORD, process.env.ADMIN_API_TOKEN);
     await client.query("COMMIT");
     console.log(
       pending.length ? `Applied ${pending.join(", ")}.` : "No pending migrations.",
     );
   } catch (error) {
+    if (error instanceof BootstrapPasswordError) throw error;
     // Closing the connection rolls back any unfinished transaction.
     const code = typeof error?.code === "string" && /^[A-Z0-9_]{1,32}$/.test(error.code)
       ? ` (${error.code})`

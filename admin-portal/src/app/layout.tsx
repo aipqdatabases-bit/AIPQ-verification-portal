@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { AdminShell } from "@/components/admin-shell";
-import { getWorkspaceMode } from "@/data/live-server";
 import "./globals.css";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +10,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function RootLayout({ children }: { children: ReactNode }) {
-  const mode = await getWorkspaceMode();
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>
-        <AdminShell mode={mode}>{children}</AdminShell>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

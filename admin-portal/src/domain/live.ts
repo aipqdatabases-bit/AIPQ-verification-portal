@@ -1,6 +1,6 @@
 import type { AdminRecord, Register } from "./admin";
 
-export type WorkspaceMode = "demo" | "live" | "locked";
+export type AdminUser = { email: string; role: "admin" | "staff" };
 export type LiveRegister = Exclude<Register, "reports">;
 export type VerificationType = "cert" | "centre" | "member";
 

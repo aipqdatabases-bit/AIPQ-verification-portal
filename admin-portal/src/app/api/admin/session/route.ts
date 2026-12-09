@@ -1,48 +1,50 @@
 import { NextResponse } from "next/server";
-import { adminAccessConfig, adminCookie, adminSessionSeconds, isAdminHttpsRequest, issueAdminSession, matchesToken } from "@/data/admin-access";
-
-const headers = { "Cache-Control": "private, no-store" };
-
-async function readAccessKey(request: Request) {
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-
-  const bytes = new Uint8Array(64);
-  let size = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) return size === bytes.length ? new TextDecoder("utf-8", { fatal: true }).decode(bytes) : null;
-      if (size + value.length > bytes.length) {
-        await reader.cancel();
-        return null;
-      }
-      bytes.set(value, size);
-      size += value.length;
-    }
-  } catch {
-    return null;
-  } finally {
-    reader.releaseLock();
-  }
-}
+import { adminConfig, adminError, isAdminOrigin, isAdminToken, privateHeaders, readCredentials, sessionToken } from "@/data/admin-access";
+import { callAdminBackend } from "@/data/live-server";
 
 export async function POST(request: Request) {
-  const config = adminAccessConfig();
-  if (!config) return new NextResponse(null, { status: 404, headers });
+  const config = adminConfig();
+  if (!config) return adminError(503, "Sign-in is temporarily unavailable.");
+  if (!isAdminOrigin(request, config)) return adminError(403, "Open sign-in on the admin portal address.");
 
-  if (request.headers.get("origin") !== config.origin || !isAdminHttpsRequest(request.headers, config)
-    || !matchesToken(config.key, await readAccessKey(request))) {
-    return new NextResponse(null, { status: 403, headers });
+  const credentials = await readCredentials(request);
+  if (credentials.error) return credentials.error;
+
+  const upstream = await callAdminBackend(config, "session", { method: "POST", body: credentials.body });
+  if (upstream.status === 201) {
+    const { token, maxAge } = await upstream.json() as { token: unknown; maxAge: number };
+    if (!isAdminToken(token) || !Number.isSafeInteger(maxAge) || maxAge <= 0) {
+      return adminError(503, "Sign-in is temporarily unavailable.");
+    }
+    const response = new NextResponse(null, { status: 204, headers: privateHeaders });
+    response.cookies.set(config.cookie, token, { ...config.cookieOptions, maxAge });
+    return response;
   }
+  await upstream.body?.cancel();
 
-  const response = new NextResponse(null, { status: 204, headers });
-  response.cookies.set(adminCookie, issueAdminSession(config), {
-    httpOnly: true,
-    secure: true,
-    sameSite: "strict",
-    path: "/",
-    maxAge: adminSessionSeconds,
-  });
+  if (upstream.status === 401) return adminError(401, "Email or password is incorrect.");
+  if (upstream.status === 429) {
+    return Response.json({ error: "Too many sign-in attempts. Try again in 15 minutes." }, {
+      status: 429,
+      headers: { ...privateHeaders, "Retry-After": upstream.headers.get("Retry-After") ?? "900" },
+    });
+  }
+  if (upstream.status === 400) return adminError(400, "Enter a valid sign-in request.");
+  return adminError(503, "Sign-in is temporarily unavailable.");
+}
+
+export async function DELETE(request: Request) {
+  const config = adminConfig();
+  if (!config) return adminError(503, "Sign-out is temporarily unavailable.");
+  if (!isAdminOrigin(request, config)) return adminError(403, "Open sign-out on the admin portal address.");
+
+  const token = await sessionToken(config);
+  if (token) {
+    const upstream = await callAdminBackend(config, "session", { method: "DELETE", token });
+    await upstream.body?.cancel();
+    if (upstream.status !== 204) return adminError(503, "Sign-out is temporarily unavailable.");
+  }
+  const response = new NextResponse(null, { status: 204, headers: privateHeaders });
+  response.cookies.set(config.cookie, "", { ...config.cookieOptions, maxAge: 0 });
   return response;
 }

@@ -10,6 +10,7 @@ import { centres, certificates, members } from "../db/demo-records.mjs";
 
 const run = promisify(execFile);
 const certificateReference = "AIPQ/DEMO1/2024/01";
+const adminEmail = "aipqdatabases@gmail.com";
 
 async function listeningPort(server, portPattern, name) {
   let output = "";
@@ -57,6 +58,8 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   const testUrl = new URL(process.env.TEST_DATABASE_URL);
   testUrl.pathname = `/${databaseName}`;
   const env = { ...process.env, DATABASE_URL: testUrl.href };
+  const adminToken = randomBytes(32).toString("hex");
+  const bootstrapPassword = randomBytes(24).toString("hex");
   let backend;
   let frontend;
   let databaseCreated = false;
@@ -72,12 +75,15 @@ test("the portal uses the separate verification backend and PostgreSQL register"
 
   await admin.query(`CREATE DATABASE "${databaseName}"`);
   databaseCreated = true;
-  const runDatabaseScript = (file) => run(process.execPath, [file], { env, timeout: 20_000 });
-  const migrate = () => runDatabaseScript("db/migrate.mjs");
+  const runDatabaseScript = (file, variables = {}) => run(process.execPath, [file], { env: { ...env, ...variables }, timeout: 20_000 });
+  const migrate = (password = bootstrapPassword) => runDatabaseScript("db/migrate.mjs", {
+    ADMIN_API_TOKEN: adminToken, ADMIN_BOOTSTRAP_PASSWORD: password,
+  });
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql/);
+  await assert.rejects(migrate(""), /Set ADMIN_BOOTSTRAP_PASSWORD/);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql/);
+  assert.match((await migrate(randomBytes(24).toString("hex"))).stdout, /No pending migrations/);
 
-  const adminToken = randomBytes(32).toString("hex");
   backend = spawn(process.execPath, ["server.mjs"], {
     env: { ...env, PORT: "0", HOST: "127.0.0.1", ADMIN_API_TOKEN: adminToken },
     stdio: ["ignore", "pipe", "inherit"],
@@ -85,6 +91,20 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
   const backendPort = await listeningPort(backend, /listening on port (\d+)\./, "backend");
   const backendOrigin = `http://127.0.0.1:${backendPort}`;
+  function adminRequest(resource, { token, method, body } = {}) {
+    const headers = { "X-AIPQ-Admin-Token": adminToken };
+    if (token) headers["X-AIPQ-Admin-Session"] = token;
+    if (body) headers["Content-Type"] = "application/json";
+    return fetch(`${backendOrigin}/api/admin/${resource}`, {
+      method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(10_000),
+    });
+  }
+
+  async function login(email, password, expectedStatus = 201) {
+    const response = await adminRequest("session", { method: "POST", body: { email, password } });
+    assert.equal(response.status, expectedStatus);
+    return response;
+  }
   const frontendEnv = { ...process.env, VERIFICATION_BACKEND_URL: backendOrigin };
   delete frontendEnv.DATABASE_URL;
   delete frontendEnv.TEST_DATABASE_URL;
@@ -140,11 +160,9 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
 
   await t.test("protects live admin reads and excludes demo records", async () => {
+    const { token } = await (await login(adminEmail, bootstrapPassword)).json();
     async function read(resource, expectedStatus = 200) {
-      const response = await fetch(`${backendOrigin}/api/admin/${resource}`, {
-        headers: { "X-AIPQ-Admin-Token": adminToken },
-        signal: AbortSignal.timeout(10_000),
-      });
+      const response = await adminRequest(resource, { token });
       assert.equal(response.status, expectedStatus);
       assert.equal(response.headers.get("cache-control"), "no-store");
       return response.json();
@@ -152,6 +170,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
 
     const reference = new URLSearchParams({ reference: certificateReference });
     assert.equal((await fetch(`${backendOrigin}/api/admin/certificates`)).status, 404);
+    assert.equal((await adminRequest("certificates")).status, 401);
     assert.deepEqual(await read("certificates"), { records: [], total: 0, page: 1, limit: 20 });
     await read(`certificates?${reference}`, 404);
     await read("memberships?status=revoked", 400);
@@ -175,6 +194,54 @@ test("the portal uses the separate verification backend and PostgreSQL register"
       await connection.query("UPDATE aipq.certificates SET is_demo = true WHERE reference_number = $1", [certificateReference]);
       await connection.end();
     }
+  });
+
+  await t.test("bootstraps the administrator and restricts account management to that account", async () => {
+    const staffEmail = "staff@example.com";
+    const staffPassword = randomBytes(24).toString("hex");
+    const { token } = await (await login(adminEmail.toUpperCase(), bootstrapPassword)).json();
+    assert.deepEqual(await (await adminRequest("users", { token })).json(), {
+      users: [{ email: adminEmail, role: "admin" }],
+    });
+    const body = { email: "Staff@Example.com", password: staffPassword, role: "admin" };
+    const responses = await Promise.all([
+      adminRequest("users", { token, method: "POST", body }),
+      adminRequest("users", { token, method: "POST", body: { ...body, email: staffEmail } }),
+    ]);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 409]);
+    const created = responses.find(({ status }) => status === 201);
+    assert.deepEqual(await created.json(), { user: { email: staffEmail, role: "staff" } });
+
+    const { token: staffToken } = await (await login(staffEmail, staffPassword)).json();
+    assert.equal((await adminRequest("overview", { token: staffToken })).status, 200);
+    assert.equal((await adminRequest("users", { token: staffToken })).status, 403);
+    assert.equal((await adminRequest("users", { token: staffToken, method: "POST", body })).status, 403);
+    assert.equal((await adminRequest("users", { method: "POST", body })).status, 401);
+    assert.equal((await adminRequest("session", { token: staffToken, method: "DELETE" })).status, 204);
+    assert.equal((await adminRequest("overview", { token: staffToken })).status, 401);
+
+    const connection = new pg.Client({ connectionString: testUrl.href });
+    await connection.connect();
+    try {
+      const { rowCount } = await connection.query("SELECT 1 FROM aipq.admin_users WHERE password_hash = ANY($1::text[])", [
+        [bootstrapPassword, staffPassword],
+      ]);
+      assert.equal(rowCount, 0);
+      await connection.query("UPDATE aipq.admin_sessions SET expires_at = now() - interval '1 second'");
+      assert.equal((await adminRequest("session", { token })).status, 401);
+    } finally {
+      await connection.end();
+    }
+  });
+
+  await t.test("returns generic login errors and throttles repeated attempts", async () => {
+    const wrong = randomBytes(24).toString("hex");
+    const invalid = await (await login("unknown@example.com", wrong, 401)).json();
+    assert.deepEqual(await (await login(adminEmail, wrong, 401)).json(), invalid);
+    for (let attempt = 1; attempt < 10; attempt++) {
+      await (await login("UNKNOWN@example.com", wrong, 401)).body?.cancel();
+    }
+    assert.equal((await login("unknown@example.com", wrong, 429)).headers.get("retry-after"), "900");
   });
 
   await t.test("normalizes references and resolves centre names consistently", async () => {

@@ -1,6 +1,15 @@
+import { adminError } from "@/data/admin-access";
+import { getWorkspace } from "@/data/live-server";
+
 const headers = { "Cache-Control": "no-store", Vary: "Accept" };
 
 export async function POST(request: Request) {
+  const workspace = await getWorkspace();
+  if (workspace.mode === "locked") {
+    return workspace.unavailable
+      ? adminError(503, "Administration is temporarily unavailable.")
+      : adminError(401, "Sign in to continue.");
+  }
   const origin = process.env.VERIFICATION_PORTAL_URL || process.env.NEXT_PUBLIC_VERIFICATION_PORTAL_URL
     || (process.env.NODE_ENV === "development" ? "http://localhost:3000" : undefined);
 

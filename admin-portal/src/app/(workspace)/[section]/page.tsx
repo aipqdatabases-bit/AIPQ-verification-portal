@@ -2,9 +2,11 @@ import { notFound } from "next/navigation";
 import { navigation } from "@/components/navigation";
 import type { Section } from "@/domain/admin";
 import { isLiveRegister } from "@/domain/live";
-import { getWorkspaceMode } from "@/data/live-server";
+import { readLive, requireWorkspace } from "@/data/live-server";
+import type { AdminUser } from "@/domain/live";
 import { AuditPage, TeamPage } from "@/features/operations/administration";
 import { BulkImport } from "@/features/operations/bulk-import";
+import { LiveTeam } from "@/features/operations/live-team";
 import { RegisterPage } from "@/features/registers/register-page";
 import { LiveRegisterPage } from "@/features/registers/live-register-page";
 import { VerificationPage } from "@/features/verification/verification-page";
@@ -27,10 +29,14 @@ export async function generateMetadata({ params }: Props) {
 export default async function SectionPage({ params, searchParams }: Props) {
   const { section } = await params;
   if (!isSection(section)) notFound();
+  const workspace = await requireWorkspace();
   if (section === "verify") return <VerificationPage />;
-  const mode = await getWorkspaceMode();
-  if (mode !== "demo") {
-    if (mode !== "live" || !isLiveRegister(section)) notFound();
+  if (workspace.mode === "live") {
+    if (section === "team" && workspace.user.role === "admin") {
+      const { data } = await readLive<{ users: AdminUser[] }>("users");
+      return <LiveTeam users={data?.users} />;
+    }
+    if (!isLiveRegister(section)) notFound();
     return <LiveRegisterPage register={section} filters={await searchParams} />;
   }
   if (section === "audit") return <AuditPage />;

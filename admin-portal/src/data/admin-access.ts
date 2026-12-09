@@ -1,53 +1,76 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
 
-export const adminCookie = "__Host-aipq-admin";
-export const adminSessionSeconds = 8 * 60 * 60;
-
-export function validToken(value: string | null | undefined): value is string {
+export function isAdminToken(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
-export function matchesToken(expected: string | undefined, supplied: string | null) {
-  return validToken(expected) && validToken(supplied)
-    && timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(supplied, "hex"));
-}
-
-export function adminAccessConfig() {
-  const key = process.env.ADMIN_ACCESS_TOKEN;
+export function adminConfig() {
+  const apiUrl = process.env.ADMIN_API_URL;
+  const serviceToken = process.env.ADMIN_API_TOKEN;
   const railwayDomain = process.env.RAILWAY_PUBLIC_DOMAIN;
-  const address = process.env.ADMIN_ACCESS_ORIGIN || (railwayDomain && `https://${railwayDomain}`);
-  if (!process.env.ADMIN_API_URL || !validToken(key) || key === process.env.ADMIN_API_TOKEN
-    || !address || !URL.canParse(address)) return null;
+  const origin = process.env.ADMIN_ACCESS_ORIGIN || (railwayDomain ? `https://${railwayDomain}` : "http://localhost:3001");
+  if (!apiUrl || !isAdminToken(serviceToken) || !URL.canParse(origin)) return null;
 
-  const url = new URL(address);
-  if (url.protocol !== "https:" || url.username || url.password
-    || url.pathname !== "/" || url.search || url.hash) return null;
-  return { key, origin: url.origin, host: url.host };
+  const url = new URL(origin);
+  const secure = url.protocol === "https:";
+  const local = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    && !process.env.RAILWAY_ENVIRONMENT_ID;
+  if ((!secure && !local) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+
+  return {
+    apiUrl,
+    serviceToken,
+    origin: url.origin,
+    host: url.host,
+    cookie: secure ? "__Host-aipq-session" : "aipq-local-session",
+    cookieOptions: { httpOnly: true, secure, sameSite: "lax" as const, path: "/" },
+  };
 }
 
-type AccessConfig = NonNullable<ReturnType<typeof adminAccessConfig>>;
+export type AdminConfig = NonNullable<ReturnType<typeof adminConfig>>;
 
-export function isAdminHttpsRequest(incoming: Headers, config: AccessConfig) {
-  const host = incoming.get("x-forwarded-host") ?? incoming.get("host");
-  return host?.toLowerCase() === config.host
-    && incoming.get("x-forwarded-proto") === "https";
+export function isAdminOrigin(request: Request, config: AdminConfig) {
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const protocol = request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol.slice(0, -1);
+  return request.headers.get("origin") === config.origin && host?.toLowerCase() === config.host
+    && protocol === (config.cookieOptions.secure ? "https" : "http");
 }
 
-function signSession(config: AccessConfig, expires: string) {
-  return createHmac("sha256", Buffer.from(config.key, "hex"))
-    .update(`aipq-admin-session-v1\n${config.origin}\n${expires}`)
-    .digest("base64url");
+export async function sessionToken(config: AdminConfig) {
+  const token = (await cookies()).get(config.cookie)?.value;
+  return isAdminToken(token) ? token : undefined;
 }
 
-export function issueAdminSession(config: AccessConfig) {
-  const expires = String(Math.floor(Date.now() / 1000) + adminSessionSeconds);
-  return `${expires}.${signSession(config, expires)}`;
+export const privateHeaders = { "Cache-Control": "private, no-store" };
+
+export function adminError(status: number, error: string) {
+  return Response.json({ error }, { status, headers: privateHeaders });
 }
 
-export function validAdminSession(config: AccessConfig, session: string | undefined) {
-  const parts = session?.match(/^(\d{10,12})\.([A-Za-z0-9_-]{43})$/);
-  if (!parts || Number(parts[1]) <= Math.floor(Date.now() / 1000)) return false;
-  return timingSafeEqual(Buffer.from(signSession(config, parts[1])), Buffer.from(parts[2]));
+export async function readCredentials(request: Request) {
+  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
+    return { error: adminError(415, "Use a JSON request.") };
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return { error: adminError(400, "Enter a valid request.") };
+  const buffer = new Uint8Array(4096);
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return { body: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)) };
+      if (size + value.length > buffer.length) {
+        await reader.cancel();
+        return { error: adminError(413, "Request is too large.") };
+      }
+      buffer.set(value, size);
+      size += value.length;
+    }
+  } catch {
+    return { error: adminError(400, "Enter a valid request.") };
+  } finally {
+    reader.releaseLock();
+  }
 }

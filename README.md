@@ -10,6 +10,8 @@
 
 [Railway monorepo setup](https://docs.railway.com/deployments/monorepo) · [Railway private domains](https://docs.railway.com/networking/domains/working-with-domains) · [Railway PostgreSQL](https://docs.railway.com/databases/postgresql)
 
+For administrator sign-in and staff accounts, follow the [Admin portal setup](admin-portal/README.md).
+
 ## Register identifiers and certificate imports
 
 The register generates identifiers from their stored segments. For new records, enter the program or designation, year, and issued sequence in the corresponding columns. Enter a two-letter ISO country code and five-digit sequence for a learning centre. Keep the original sequence text, including leading zeros. Legacy identifiers remain searchable. Keep retired records in the register with their applicable status so their identifiers stay reserved.

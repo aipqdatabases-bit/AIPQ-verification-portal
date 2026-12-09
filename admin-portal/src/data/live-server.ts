@@ -1,38 +1,75 @@
 import "server-only";
 
-import { cookies, headers } from "next/headers";
-import type { LiveRegister, WorkspaceMode } from "@/domain/live";
-import { adminAccessConfig, adminCookie, isAdminHttpsRequest, matchesToken, validAdminSession, validToken } from "./admin-access";
+import { cache } from "react";
+import { redirect } from "next/navigation";
+import type { AdminUser, LiveRegister } from "@/domain/live";
+import { adminConfig, sessionToken, type AdminConfig } from "./admin-access";
 
-export async function getWorkspaceMode(): Promise<WorkspaceMode> {
-  if (!process.env.ADMIN_API_URL) return "demo";
-  const incoming = await headers();
-  if (matchesToken(process.env.ADMIN_GATEWAY_TOKEN, incoming.get("x-aipq-admin-access"))) return "live";
+type Resource = LiveRegister | "overview" | "search" | "session" | "users";
 
-  const config = adminAccessConfig();
-  if (!config || !isAdminHttpsRequest(incoming, config)) return "locked";
-  return validAdminSession(config, (await cookies()).get(adminCookie)?.value) ? "live" : "locked";
-}
+export async function callAdminBackend(config: AdminConfig, resource: Resource, options: {
+  method?: "GET" | "POST" | "DELETE";
+  token?: string;
+  body?: string;
+  params?: URLSearchParams;
+} = {}) {
+  const headers = new Headers({ "X-AIPQ-Admin-Token": config.serviceToken });
+  if (options.token) headers.set("X-AIPQ-Admin-Session", options.token);
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
 
-export async function readLive<T>(resource: LiveRegister | "overview" | "search", params?: URLSearchParams) {
-  if (await getWorkspaceMode() !== "live") return { status: 403, data: null };
-  const token = process.env.ADMIN_API_TOKEN;
-  if (!validToken(token)) return { status: 503, data: null };
   try {
-    const endpoint = new URL(`/api/admin/${resource}`, process.env.ADMIN_API_URL);
-    if (params) endpoint.search = params.toString();
+    const endpoint = new URL(`/api/admin/${resource}`, config.apiUrl);
+    if (options.params) endpoint.search = options.params.toString();
     const response = await fetch(endpoint, {
-      headers: { "X-AIPQ-Admin-Token": token },
+      method: options.method,
+      body: options.body,
+      headers,
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(8_000),
     });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return { status: response.status, data: null };
-    }
-    return { status: 200, data: await response.json() as T };
+    if (response.status !== 404 || resource !== "session") return response;
+    await response.body?.cancel();
   } catch {
-    return { status: 503, data: null };
+    // Keep backend connection details on the server.
   }
+  return Response.json({ error: "Administration is temporarily unavailable." }, { status: 503 });
+}
+
+type Workspace = { mode: "demo" } | { mode: "live"; user: AdminUser } | { mode: "locked"; unavailable: boolean };
+
+export const getWorkspace = cache(async (): Promise<Workspace> => {
+  if (process.env.NODE_ENV === "development" && process.env.ADMIN_DEMO_MODE === "true" && !process.env.ADMIN_API_URL) {
+    return { mode: "demo" };
+  }
+  const config = adminConfig();
+  if (!config) return { mode: "locked", unavailable: true };
+  const token = await sessionToken(config);
+  if (!token) return { mode: "locked", unavailable: false };
+  const response = await callAdminBackend(config, "session", { token });
+  if (response.ok) {
+    const { user } = await response.json() as { user: AdminUser };
+    return { mode: "live", user };
+  }
+  await response.body?.cancel();
+  return { mode: "locked", unavailable: response.status !== 401 };
+});
+
+export async function requireWorkspace() {
+  const workspace = await getWorkspace();
+  if (workspace.mode === "locked") redirect("/login");
+  return workspace;
+}
+
+export async function readLive<T>(resource: Exclude<Resource, "session">, params?: URLSearchParams) {
+  const config = adminConfig();
+  if (!config) return { status: 503, data: null };
+  const token = await sessionToken(config);
+  if (!token) return { status: 401, data: null };
+  const response = await callAdminBackend(config, resource, { token, params });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { status: response.status, data: null };
+  }
+  return { status: 200, data: await response.json() as T };
 }

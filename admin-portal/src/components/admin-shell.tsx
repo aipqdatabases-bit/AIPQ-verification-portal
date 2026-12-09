@@ -4,9 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleHelp, Menu, Search, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleHelp, LogOut, Menu, Search, X } from "lucide-react";
 import type { Register, Section } from "@/domain/admin";
-import { isLiveRegister, statusLabel, type SearchResult, type WorkspaceMode } from "@/domain/live";
+import { isLiveRegister, statusLabel, type AdminUser, type SearchResult } from "@/domain/live";
 import { canView, registers, staff } from "@/domain/registers";
 import { adminRepository } from "@/data/browser-repository";
 import { useAdmin } from "@/data/use-admin";
@@ -15,7 +15,11 @@ import { Modal, StatusBadge } from "./ui";
 
 const publicPortal = process.env.NEXT_PUBLIC_VERIFICATION_PORTAL_URL || "http://localhost:3000";
 
-export function AdminShell({ children, mode }: { children: ReactNode; mode: WorkspaceMode }) {
+export function AdminShell({ children, workspace: access }: {
+  children: ReactNode;
+  workspace: { mode: "demo" } | { mode: "live"; user: AdminUser };
+}) {
+  const { mode } = access;
   const pathname = usePathname();
   const router = useRouter();
   const workspace = useAdmin();
@@ -26,6 +30,8 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
   const [query, setQuery] = useState("");
   const [liveSearch, setLiveSearch] = useState<{ query: string; results: SearchResult[]; error?: string }>();
   const [searching, setSearching] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
 
   function openSearch() {
     setQuery("");
@@ -36,14 +42,14 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setMenu(false);
-      if (mode !== "locked" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         openSearch();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mode]);
+  }, []);
 
   const search = query.trim().toLowerCase();
   const results = search ? (Object.keys(workspace.records) as Register[])
@@ -53,7 +59,23 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
       .map((record) => ({ register, record })))
     .slice(0, 10) : [];
   const reportCount = workspace.records.reports.filter((report) => report.status === "Open").length;
-  const live = mode === "live";
+  const live = access.mode === "live";
+
+  async function signOut() {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      const response = await fetch("/api/admin/session", { method: "DELETE" });
+      if (response.ok) {
+        window.location.replace("/login");
+        return;
+      }
+    } catch {
+      // Allow the user to retry after the connection recovers.
+    }
+    setSigningOut(false);
+    setSignOutError("Could not sign out. Try again.");
+  }
 
   async function searchLive(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,7 +125,8 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
           {navLink("verify")}
           {navigationGroups.map(({ label, sections }) => {
             const visible = sections.filter((section) =>
-              mode === "demo" ? canView(workspace.role, section) : live && isLiveRegister(section));
+              live ? isLiveRegister(section) || (section === "team" && access.user.role === "admin")
+                : canView(workspace.role, section));
             return visible.length > 0 && (
               <div className="nav-group" key={label}>
                 <p>{label}</p>
@@ -127,9 +150,15 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
             <strong>{navigation[active]?.title ?? "Page"}</strong>
           </div>
           <div className="topbar-actions">
-            {mode !== "locked" && <button type="button" className="search-trigger" onClick={openSearch} aria-label="Search registers">
+            <button type="button" className="search-trigger" onClick={openSearch} aria-label="Search registers">
               <Search size={17} /><span>Search registers</span><kbd>Ctrl K</kbd>
-            </button>}
+            </button>
+            {live && <div className="live-account">
+              <span className="live-account-email">{access.user.email}</span>
+              <button type="button" className="button secondary sign-out" onClick={signOut} disabled={signingOut} aria-label="Sign out" title="Sign out">
+                <LogOut size={16} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
+              </button>
+            </div>}
             {mode === "demo" && <button type="button" className="profile-button" onClick={() => setDialog("account")} aria-label="Switch demo account">
               <span className="avatar">{current.initials}</span>
               <span className="profile-name"><strong>{current.name}</strong><small>{current.role}</small></span>
@@ -138,6 +167,7 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
           </div>
         </header>
         <main className="content" id="main">
+          {signOutError && <p className="form-error" role="alert">{signOutError}</p>}
           {mode !== "demo" || active === "overview" || active === "verify" || !Object.hasOwn(navigation, active) || canView(workspace.role, active)
             ? children
             : <div className="panel empty-state"><h1>Access restricted</h1><p>This section is unavailable for your demo role.</p><Link href="/" className="button secondary">Back to overview</Link></div>}
@@ -146,7 +176,7 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: Work
           <CircleHelp size={15} /> {mode === "demo" ? "Changes are saved in this browser using demo data." : "Live registers are read-only."}
         </footer>
       </div>
-      {dialog === "search" && mode !== "locked" && (
+      {dialog === "search" && (
         <Modal title="Search registers" close={() => setDialog(null)}>
           <div className="modal-body">
             {live ? <form className="live-search-form" onSubmit={searchLive}>

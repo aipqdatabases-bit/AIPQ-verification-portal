@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { validSecret } from "./admin-accounts.mjs";
 import { findRecord, registerPool } from "./register.mjs";
 
 // All SQL identifiers below are fixed application constants. Search and record IDs are parameters.
@@ -28,8 +29,7 @@ const catalogue = `SELECT DISTINCT ON (qualification_code) qualification_code AS
 export function authorizeAdmin(headers) {
   const expected = process.env.ADMIN_API_TOKEN;
   const provided = headers["x-aipq-admin-token"];
-  return typeof expected === "string" && /^[a-f0-9]{64}$/.test(expected)
-    && typeof provided === "string" && /^[a-f0-9]{64}$/.test(provided)
+  return validSecret(expected) && validSecret(provided)
     && timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
 }
 
