@@ -11,6 +11,8 @@ import type { Register } from "@/domain/admin";
 import { canEdit, registers } from "@/domain/registers";
 import { downloadCsv } from "@/features/operations/csv";
 import { RecordDialog } from "./record-dialog";
+import { CertificateCells, CertificateHeaders } from "./certificate-register-columns";
+import { DemoIssueCertificateDialog } from "./demo-issue-certificate-dialog";
 
 const pageSize = 8;
 
@@ -68,11 +70,20 @@ export function RegisterPage({ register, recordId, create }: { register: Registe
         {filtered.length ? (
           <div className="table-scroll">
             <table>
-              <thead><tr><th scope="col">{definition.reference}</th><th scope="col">{definition.name}</th><th scope="col">{definition.summary}</th><th scope="col">{definition.date}</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
+              <thead><tr><th scope="col">{definition.reference}</th>
+                {register === "certificates" ? <CertificateHeaders showIdentity={canWrite} /> : <>
+                  <th scope="col">{definition.name}</th><th scope="col">{definition.summary}</th><th scope="col">{definition.date}</th>
+                </>}
+                <th scope="col">Status</th><th scope="col"><span className="sr-only">Details</span></th>
+              </tr></thead>
               <tbody>{filtered.slice(offset, offset + pageSize).map((record) => (
                 <tr key={record.id}>
                   <td><Link scroll={false} className="record-link" href={`/${register}?record=${encodeURIComponent(record.id)}`}>{record.reference}</Link></td>
-                  <td className="cell-strong">{record.name}</td><td>{record.summary}</td><td className="nowrap">{formatDate(record.date)}</td><td><StatusBadge status={record.status} /></td>
+                  {register === "certificates" ? <CertificateCells showIdentity={canWrite} row={{
+                    ...record, learnerReference: record.details.learnerReference, dateOfBirth: record.details.dateOfBirth,
+                    centreName: record.details.centre, registrar: record.details.registrar, passport: record.details.passport || record.details.maskedIdentity,
+                  }} /> : <><td className="cell-strong">{record.name}</td><td>{record.summary}</td><td className="nowrap">{formatDate(record.date)}</td></>}
+                  <td><StatusBadge status={record.status} /></td>
                   <td><Link scroll={false} className="icon-button row-link" aria-label={`View ${record.reference}`} href={`/${register}?record=${encodeURIComponent(record.id)}`}><ChevronRight size={17} /></Link></td>
                 </tr>
               ))}</tbody>
@@ -92,7 +103,11 @@ export function RegisterPage({ register, recordId, create }: { register: Registe
           </div>
         )}
       </section>
-      {(selected || (create && canCreate)) && (
+      {register === "certificates" && create && canCreate && <DemoIssueCertificateDialog close={close} saved={() => {
+        setNotice("Certificate issued in the demo register.");
+        close();
+      }} />}
+      {(!(register === "certificates" && create && canCreate) && (selected || (create && canCreate))) && (
         <RecordDialog key={selected?.id ?? "new"} register={register} record={selected} editable={canWrite} close={close} saved={() => {
           setNotice(selected ? "Record updated in the demo register." : "Record added to the demo register.");
           close();

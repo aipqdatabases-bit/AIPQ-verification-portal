@@ -8,6 +8,8 @@ const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 const recordQueries = {
   certificates: `SELECT reference_number AS reference, learner_name AS name, qualification_code AS programme,
     centre_id AS centre, delivery_centre AS "centreName", issue_date::text AS date, status,
+    learner_reference AS "learnerReference", learner_registrar_id AS registrar,
+    date_of_birth::text AS "dateOfBirth", passport_number AS passport,
     masked_identity_document_number AS "maskedIdentity", overall_result AS "overallResult", transcript_grade_scale AS "gradeScale",
     xmin::text AS version, (SELECT COALESCE(jsonb_agg(jsonb_build_object('code', subject_code, 'name', subject_name,
       'grade', grade, 'credits', credits) ORDER BY display_order), '[]')
@@ -194,14 +196,25 @@ function gradesFor(subjects, allowed, values, { optional = false } = {}) {
   });
 }
 
-function learnerFields(body, previousMask) {
-  const maskedIdentity = field(body.maskedIdentity, "masked document number", { optional: true, max: 64 });
+function learnerFields(body, current) {
+  const date = dateField(body.date, "issue date");
+  const birthDate = body.dateOfBirth === undefined ? current?.dateOfBirth : body.dateOfBirth;
+  const dateOfBirth = birthDate == null || birthDate === "" ? null : dateField(birthDate, "date of birth");
+  requireInput(!dateOfBirth || dateOfBirth <= date, "Date of birth must be on or before the issue date.");
+  const passport = field(body.passport === undefined ? current?.passport : body.passport, "passport number", {
+    optional: true, max: 64, pattern: /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/,
+  });
+  const passportCharacters = passport.replace(/[ -]/g, "");
+  const savedMask = body.passport !== undefined && current?.passport ? null : current?.maskedIdentity;
+  const maskedIdentity = passport
+    ? `••••${passportCharacters.length > 4 ? passportCharacters.slice(-4) : ""}`
+    : field(body.maskedIdentity === undefined ? savedMask : body.maskedIdentity, "masked document number", { optional: true, max: 64 });
   const visible = maskedIdentity.replace(/[^A-Za-z0-9]/g, "");
-  requireInput(!maskedIdentity || maskedIdentity === previousMask || (/^[A-Za-z0-9 .•*‑-]*[•*]{2,}[A-Za-z0-9 .•*‑-]*$/.test(maskedIdentity)
+  requireInput(!maskedIdentity || maskedIdentity === current?.maskedIdentity || (/^[A-Za-z0-9 .•*‑-]*[•*]{2,}[A-Za-z0-9 .•*‑-]*$/.test(maskedIdentity)
     && visible.length <= 6), "Enter a masked document number with no more than six visible letters or digits.");
   return {
     name: field(body.name, "learner name"),
-    date: dateField(body.date, "issue date"),
+    date, dateOfBirth, passport,
     maskedIdentity,
     overallResult: field(body.overallResult, "overall result", { optional: true, max: 100 }),
   };
@@ -229,11 +242,13 @@ async function issue(db, input, issueKey = null) {
   const { rows: [{ reference }] } = await db.query(`INSERT INTO aipq.certificates
     (reference_program_id, reference_year, reference_sequence, learner_registrar_id, learner_program_id, learner_year,
       learner_sequence, qualification_code, qualification_name, qualification_level, issue_date, learner_name,
-      masked_identity_document_number, overall_result, total_credits, centre_id, delivery_centre, issue_key, transcript_grade_scale, status)
-    VALUES ($1,$2,$3,$4,$1,$2,$5,$1,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'valid')
+      masked_identity_document_number, overall_result, total_credits, centre_id, delivery_centre, issue_key, transcript_grade_scale,
+      date_of_birth, passport_number, status)
+    VALUES ($1,$2,$3,$4,$1,$2,$5,$1,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'valid')
     RETURNING reference_number AS reference`, [programme.reference, year, sequence, registrar, learnerSequence, programme.name,
     programme.level, date, input.name, input.maskedIdentity || null, input.overallResult || null,
-    subjects.reduce((sum, subject) => sum + subject.credits, 0), centre.reference, centre.name, issueKey, programme.grades]);
+    subjects.reduce((sum, subject) => sum + subject.credits, 0), centre.reference, centre.name, issueKey, programme.grades,
+    input.dateOfBirth, input.passport || null]);
   await db.query(`INSERT INTO aipq.transcript_subjects (certificate_reference, display_order, subject_code, subject_name, grade, credits)
     SELECT $1, position, subject->>'code', subject->>'name', subject->>'grade', (subject->>'credits')::int
     FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS rows(subject, position)`, [reference, JSON.stringify(subjects)]);
@@ -241,7 +256,7 @@ async function issue(db, input, issueKey = null) {
 }
 
 async function editCertificate(db, body, current) {
-  const learner = learnerFields(body, current.maskedIdentity);
+  const learner = learnerFields(body, current);
   requireInput(learner.date.slice(0, 4) === current.date.slice(0, 4), "The issue year is part of the certificate reference.");
   let centre = { reference: current.centre, name: current.centreName };
   if (body.centre && body.centre !== current.centre) {
@@ -250,8 +265,9 @@ async function editCertificate(db, body, current) {
   const { rows: [catalogue] } = await db.query("SELECT grades FROM aipq.programmes WHERE code=$1", [current.programme]);
   const subjects = gradesFor(current.subjects, current.gradeScale ?? catalogue?.grades ?? [], body.grades, { optional: true });
   await db.query(`UPDATE aipq.certificates SET learner_name=$1, issue_date=$2, masked_identity_document_number=$3,
-    overall_result=$4, centre_id=$5, delivery_centre=$6 WHERE reference_number=$7`, [learner.name, learner.date,
-    learner.maskedIdentity || null, learner.overallResult || null, centre.reference, centre.name, current.reference]);
+    overall_result=$4, centre_id=$5, delivery_centre=$6, date_of_birth=$7, passport_number=$8 WHERE reference_number=$9`,
+  [learner.name, learner.date, learner.maskedIdentity || null, learner.overallResult || null, centre.reference, centre.name,
+    learner.dateOfBirth, learner.passport || null, current.reference]);
   await db.query(`UPDATE aipq.transcript_subjects SET grade = grades.grade
     FROM unnest($2::text[]) WITH ORDINALITY AS grades(grade, position)
     WHERE certificate_reference = $1 AND display_order = grades.position`, [current.reference, subjects.map(({ grade }) => grade)]);

@@ -82,7 +82,6 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
     ? [{ value: current.programme, label: current.programme }] : [];
   const programmes = [...existingProgramme, ...data.programmes.map((item) => ({
     value: item.reference, label: `${item.reference} · ${item.name}`,
-    disabled: register === "certificates" && !current && (!item.subjects.length || !item.grades.length || !item.level),
   }))];
   const centres = data.centres.filter((item) => item.reference === current?.centre ||
     (item.status === "approved" && selected && (item.scope.includes(selected.reference) || item.scope.includes(selected.name))))
@@ -143,17 +142,14 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
                   <TextField name="gradeScale" label="Allowed grades (comma separated)" value={current?.grades?.join(", ")} max={1650} required />
                 </>}
                 {register === "certificates" && <>
-                  {current
-                    ? <TextField name="programme" label="Programme code" value={current.programme} readOnly />
-                    : <SelectField name="programme" label="Programme" values={programmes} initial={programme} onChange={setProgramme} required />}
-                  <SelectField key={programme} name="centre" label="Delivering centre" values={centres} initial={current?.centre} required={!current} />
-                  {!current && <SelectField name="registrar" label="Registrar" initial="AIPQUSA" values={[
-                    { value: "AIPQUSA", label: "AIPQUSA · AIPQ registration" },
-                    ...[...new Set(data.centres.map((centre) => centre.registrar).filter((code): code is string => Boolean(code) && code !== "AIPQUSA"))]
-                      .map((code) => ({ value: code, label: code })),
-                  ]} required />}
-                  <TextField name="date" label="Issue date" type="date" value={current?.date ?? today} required />
-                  <TextField name="maskedIdentity" label="Masked identity document number" value={current?.maskedIdentity} max={64} />
+                  <TextField name="learnerReference" label="Learner reference" value={current?.learnerReference} readOnly />
+                  <TextField name="dateOfBirth" label="Date of birth" type="date" value={current?.dateOfBirth} />
+                  <TextField name="passport" label="Passport no." value={current?.passport} max={64} />
+                  <TextField name="programme" label="Programme" value={current?.programme} readOnly />
+                  <SelectField name="centre" label="Delivering centre" values={centres} initial={current?.centre} />
+                  <TextField name="registrar" label="Registered by" value={current?.registrar} readOnly />
+                  <TextField name="date" label="Date issued" type="date" value={current?.date ?? today} required />
+                  {!current?.passport && <TextField name="maskedIdentity" label="Masked identity document number" value={current?.maskedIdentity} max={64} />}
                   <TextField name="overallResult" label="Overall result" value={current?.overallResult} max={100} />
                 </>}
                 {register === "centres" && <>
@@ -185,10 +181,8 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
                 </>}
               </div>
               {register === "programmes" && <ProgrammeSubjects current={current} />}
-              {register === "certificates" && !current && !data.programmes.some((item) => item.subjects.length && item.grades.length && item.level) &&
-                <p className="muted">Complete a programme’s subjects and grade scale before issuing certificates.</p>}
-              {register === "certificates" && <TranscriptFields key={programme} editing={Boolean(current)}
-                subjects={current?.subjects ?? selected?.subjects ?? []} grades={current?.gradeScale ?? selected?.grades ?? []} />}
+              {register === "certificates" && <TranscriptFields editing
+                subjects={current?.subjects ?? []} grades={current?.gradeScale ?? selected?.grades ?? []} />}
               {register === "centres" && (
                 <fieldset className="admin-fieldset"><legend>Approved programmes</legend>
                   <div className="admin-checks">

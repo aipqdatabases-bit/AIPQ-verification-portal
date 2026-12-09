@@ -59,7 +59,7 @@ const upcomingRenewals = `status = 'approved' AND ${validThroughIso} BETWEEN cur
 const overdueApprovals = `status = 'approved' AND ${validThroughIso} < current_date::text`;
 const outstandingPayments = "payment_status IN ('due', 'overdue')";
 
-async function readPage(key, q, status, page, limit, filters = {}, exporting = false) {
+async function readPage(key, q, status, page, limit, filters = {}, { exporting = false, includeLearnerDetails = false } = {}) {
   const register = registers.get(key);
   const source = register ? `aipq.${register.table}` : `(${catalogue}) AS catalogue`;
   const { reference, name, summary, date, order } = register ?? {
@@ -85,7 +85,8 @@ async function readPage(key, q, status, page, limit, filters = {}, exporting = f
   if (key === "centres" && filters.renewals === "soon") conditions.push(upcomingRenewals);
   if (key === "centres" && filters.renewals === "overdue") conditions.push(overdueApprovals);
   const where = `${conditions.join(" AND ")} AND ($1 = '' OR strpos(lower(${reference}), lower($1)) > 0
-    OR strpos(lower(${name}), lower($1)) > 0 OR strpos(lower(${summary}), lower($1)) > 0)`;
+    OR strpos(lower(${name}), lower($1)) > 0 OR strpos(lower(${summary}), lower($1)) > 0
+    ${key === "certificates" ? "OR strpos(lower(learner_reference), lower($1)) > 0" : ""})`;
   const db = registerPool();
   if (exporting) {
     const projections = {
@@ -104,10 +105,13 @@ async function readPage(key, q, status, page, limit, filters = {}, exporting = f
     const { rows } = await db.query({ text: `SELECT ${projections[key]} FROM ${source} WHERE ${where} ORDER BY ${order}`, values, rowMode: "array" });
     return csvReply(key, columns[key], rows);
   }
-  const { rows } = await registerPool().query(`
+  const certificateFields = key === "certificates" ? `, learner_reference AS "learnerReference",
+    delivery_centre AS "centreName", learner_registrar_id AS registrar
+    ${includeLearnerDetails ? ', date_of_birth::text AS "dateOfBirth", COALESCE(passport_number, masked_identity_document_number) AS passport' : ""}` : "";
+  const { rows } = await db.query(`
     WITH matches AS (
       SELECT ${reference} AS reference, ${name} AS name, ${summary} AS summary,
-        (${date})::text AS date, ${statusColumn} AS status,
+        (${date})::text AS date, ${statusColumn} AS status${certificateFields},
         row_number() OVER (ORDER BY ${order}) AS position
       FROM ${source}
       WHERE ${where}
@@ -144,7 +148,7 @@ export async function readAdminRoute(url, actor) {
   if (exporting) {
     if (actor.role !== "admin") return reply(403, { error: "Administrator access is required." });
     if (!registers.has(key)) return reply(400, { error: "Choose a register to export." });
-    return readPage(key, q, status, page, limit, filters, true);
+    return readPage(key, q, status, page, limit, filters, { exporting: true });
   }
 
   if (key === "overview") return reply(200, { totals: await readOverview() });
@@ -160,7 +164,7 @@ export async function readAdminRoute(url, actor) {
     const result = await findRecord(type, reference, reference, { liveOnly: true });
     return result.record ? reply(200, { record: result }) : reply(404, { error: "Record not found." });
   }
-  return reply(200, await readPage(key, q, status, page, limit, filters));
+  return reply(200, await readPage(key, q, status, page, limit, filters, { includeLearnerDetails: actor.role === "admin" }));
 }
 
 export async function dashboardDetails(url) {

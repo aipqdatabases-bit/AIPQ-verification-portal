@@ -17,7 +17,7 @@ export default async function Home({
     : "6m";
 
   if (workspace.mode === "live") {
-    return <LiveDashboard isAdmin={workspace.user.role === "admin"} period={period} />;
+    return <LiveDashboard isAdmin={workspace.user.role === "admin"} period={period} issue={query.issue === "1"} />;
   }
-  return <Dashboard />;
+  return <Dashboard issue={query.issue === "1"} />;
 }

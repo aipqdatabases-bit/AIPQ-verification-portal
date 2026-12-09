@@ -42,7 +42,16 @@ export type VerificationResult = {
   };
 };
 
-export type RegisterRow = { reference: string; name: string; summary: string | null; date: string; status: string | null };
+export type CertificateRegisterFields = {
+  learnerReference?: string | null;
+  dateOfBirth?: string | null;
+  passport?: string | null;
+  centreName?: string | null;
+  registrar?: string | null;
+};
+export type RegisterRow = CertificateRegisterFields & {
+  reference: string; name: string; summary: string | null; date: string; status: string | null;
+};
 export type RegisterResults = { records: RegisterRow[]; total: number; page: number; limit: number };
 export type SearchResult = RegisterRow & { register: LiveRegister };
 export type OverviewResult = { totals: Record<Exclude<LiveRegister, "programmes">, Record<string, number>> };
@@ -73,7 +82,7 @@ export type CatalogueSubject = { code: string | null; name: string; credits: num
 export type ProgrammeOption = { reference: string; name: string; level: string | null; subjects: CatalogueSubject[]; grades: string[] };
 export type CentreOption = { reference: string; name: string; status: string; scope: string[]; registrar: string | null };
 export type LevelOption = { name: string; designation: string | null };
-export type EditorRecord = {
+export type EditorRecord = CertificateRegisterFields & {
   reference: string;
   version: string;
   name: string;
@@ -81,7 +90,6 @@ export type EditorRecord = {
   status?: string;
   programme?: string | null;
   centre?: string | null;
-  centreName?: string | null;
   maskedIdentity?: string | null;
   overallResult?: string | null;
   gradeScale?: string[] | null;
@@ -90,7 +98,6 @@ export type EditorRecord = {
   level?: string | null;
   location?: string;
   country?: string | null;
-  registrar?: string | null;
   validThrough?: string;
   scope?: string[];
   contact?: string | null;

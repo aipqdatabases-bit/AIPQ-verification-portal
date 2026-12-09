@@ -19,8 +19,8 @@ export function PageHeading({ title, description, actions }: { title: string; de
   );
 }
 
-export function Modal({ title, subtitle, close, children, wide = false }: {
-  title: string; subtitle?: string; close: () => void; children: ReactNode; wide?: boolean;
+export function Modal({ title, subtitle, close, children, wide = false, className, icon }: {
+  title: string; subtitle?: string; close: () => void; children: ReactNode; wide?: boolean; className?: string; icon?: ReactNode;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,12 +33,13 @@ export function Modal({ title, subtitle, close, children, wide = false }: {
 
   return (
     <dialog
-      className={`modal${wide ? " modal-wide" : ""}`}
+      className={["modal", wide && "modal-wide", className].filter(Boolean).join(" ")}
       ref={dialog}
       aria-labelledby={id}
       onCancel={(event) => { event.preventDefault(); close(); }}
     >
       <div className="modal-heading">
+        {icon}
         <div><h2 id={id}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
         <button className="icon-button" type="button" onClick={close} aria-label="Close dialog"><X /></button>
       </div>

@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { demoTraffic } from "@/data/fixtures";
 import { useAdmin } from "@/data/use-admin";
 import type { DashboardPeriod, IssuanceTrendPoint } from "@/domain/live";
 import { canEdit, canView } from "@/domain/registers";
+import { DemoIssueCertificateDialog } from "@/features/registers/demo-issue-certificate-dialog";
 import { OverviewView, type OverviewQuickAction } from "./overview-view";
 
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -74,7 +76,8 @@ function buildMonthSeries(period: DashboardPeriod, dates: string[], referenceIso
   return { points, changePercent };
 }
 
-export function Dashboard() {
+export function Dashboard({ issue }: { issue: boolean }) {
+  const router = useRouter();
   const { records, role, activity } = useAdmin();
   const [period, setPeriod] = useState<DashboardPeriod>("6m");
   const latestActivityAt = activity[0]?.at ?? "2026-12-08T12:00:00Z";
@@ -139,9 +142,10 @@ export function Dashboard() {
   const quickActions: OverviewQuickAction[] = [
     {
       label: canEdit(role, "certificates") ? "Issue Certificate" : "Browse Certificates",
-      href: canEdit(role, "certificates") ? "/certificates?new=1" : "/certificates",
+      href: canEdit(role, "certificates") ? "/?issue=1" : "/certificates",
       icon: "certificate",
       primary: true,
+      scroll: false,
     },
     {
       label: canEdit(role, "centres") ? "Add Learning Centre" : "Browse Learning Centres",
@@ -155,7 +159,7 @@ export function Dashboard() {
     },
   ];
 
-  return (
+  return <>
     <OverviewView
       onPeriodChange={setPeriod}
       data={{
@@ -207,5 +211,7 @@ export function Dashboard() {
         renderedAt,
       }}
     />
-  );
+    {issue && canEdit(role, "certificates") && <DemoIssueCertificateDialog
+      close={() => router.replace("/", { scroll: false })} saved={() => router.replace("/certificates")} />}
+  </>;
 }

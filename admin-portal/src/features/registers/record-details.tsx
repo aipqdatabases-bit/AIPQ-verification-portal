@@ -3,9 +3,10 @@ import { formatRegisterDate } from "@/components/dates";
 import type { AdminRecord, Register } from "@/domain/admin";
 import { registers } from "@/domain/registers";
 
-export function RecordDetails({ register, record }: { register: Register; record: AdminRecord }) {
+export function RecordDetails({ register, record, showIdentity = true }: { register: Register; record: AdminRecord; showIdentity?: boolean }) {
   const definition = registers[register];
-  const fields = definition.fields.filter((field) => (!field.status || field.status === record.status) && record.details[field.key]);
+  const fields = definition.fields.filter((field) => (!field.status || field.status === record.status) && record.details[field.key]
+    && (showIdentity || (field.key !== "dateOfBirth" && field.key !== "passport")));
 
   return (
     <div className="modal-body">

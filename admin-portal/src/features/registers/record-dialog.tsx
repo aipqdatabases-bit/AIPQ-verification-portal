@@ -106,7 +106,7 @@ export function RecordDialog({ register, record, editable, close, saved }: {
         </form>
       ) : record && (
         <>
-          <RecordDetails register={register} record={record} />
+          <RecordDetails register={register} record={record} showIdentity={editable} />
           <div className="modal-footer"><button type="button" onClick={close} className="button secondary">Close</button>{editable && <button type="button" className="button primary" onClick={() => setEditing(true)}><Pencil size={16} /> Edit record</button>}</div>
         </>
       )}

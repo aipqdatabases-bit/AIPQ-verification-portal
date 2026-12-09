@@ -8,6 +8,8 @@ import { registers } from "@/domain/registers";
 import { RecordDetails } from "./record-details";
 import { LiveRecordEditor } from "./live-record-editor";
 import { CertificateQr, ChangeRecordStatus } from "./live-record-actions";
+import { CertificateCells, CertificateHeaders } from "./certificate-register-columns";
+import { LiveIssueCertificateDialog } from "./issue-certificate-dialog";
 
 export type RegisterFilters = Record<string, string | string[] | undefined>;
 
@@ -77,6 +79,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
   const levelAction = register === "memberships" && filters.levelEdit === "1" ? "edit"
     : register === "memberships" && filters.levelNew === "1" ? "create" : null;
   const editorMode = isAdmin && (filters.new === "1" || (filters.edit === "1" && reference) || levelAction);
+  const issuing = isAdmin && register === "certificates" && filters.new === "1";
   const filterFields = fields[register];
   const selectedFilters = filterFields.map(({ name }) => [name, currentFilter(filters, name)] as const).filter(([, value]) => value);
   const params = new URLSearchParams({ q, status, page: String(page), limit: "20" });
@@ -84,12 +87,19 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
   const [list, detail, editor, history] = await Promise.all([
     readLive<RegisterResults>(register, params),
     reference && !programmes ? readLive<{ record: VerificationResult }>(register, new URLSearchParams({ reference })) : null,
-    isAdmin && (reference || editorMode) ? readLive<EditorData>("manage", new URLSearchParams({ register, reference })) : null,
+    isAdmin && (reference || editorMode) ? readLive<EditorData>("manage", new URLSearchParams({ register, reference: issuing ? "" : reference })) : null,
     isAdmin && reference && !editorMode ? readLive<AuditResults>("audit", new URLSearchParams({ register, target: reference })) : null,
   ]);
-  const record = detail?.data && toAdminRecord(detail.data.record);
   const result = list.data;
   const current = editor?.data?.record;
+  const record = detail?.data && toAdminRecord(detail.data.record);
+  if (record && register === "certificates" && current) {
+    Object.assign(record.details, {
+      dateOfBirth: current.dateOfBirth ?? "",
+      passport: current.passport ?? "",
+      registrar: current.registrar ?? "",
+    });
+  }
   const qrUrl = current && register === "certificates" ? publicQrUrl(reference) : null;
 
   function href(pageNumber: number, recordId?: string, action?: "new" | "edit" | "levelNew" | "levelEdit") {
@@ -106,7 +116,9 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
   return (
     <>
       <PageHeading title={definition.title} description={definition.description} actions={isAdmin && <>
-        <Link className="button primary" href={href(page, undefined, "new")} prefetch={false}><Plus size={16} /> {definition.create}</Link>
+        <Link className="button primary" href={href(page, undefined, "new")} prefetch={false} scroll={register !== "certificates"}>
+          <Plus size={16} /> {definition.create}
+        </Link>
         {register === "memberships" && <>
           <Link className="button secondary" href={href(page, undefined, "levelNew")} prefetch={false}>Add membership level</Link>
           <Link className="button secondary" href={href(page, undefined, "levelEdit")} prefetch={false}>Edit membership level</Link>
@@ -114,7 +126,8 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
         {!programmes && <a className="button secondary" href={`/api/admin/export?${new URLSearchParams({ register, q, status, ...Object.fromEntries(selectedFilters) })}`}>
           <Download size={16} /> Export CSV</a>}
       </>} />
-      {editorMode && (editor?.data
+      {issuing && <LiveIssueCertificateDialog options={editor?.data ?? null} close={href(page, reference)} resultBase={href(page)} />}
+      {editorMode && !issuing && (editor?.data
         ? <LiveRecordEditor key={`${reference}:${current?.version}:${levelAction}`} register={register} data={editor.data}
           levelAction={levelAction} resultBase={href(page)} close={href(page, reference)} />
         : <section className="panel empty-state" role="alert">The editor is unavailable. Reload the register to try again.</section>)}
@@ -165,14 +178,19 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
         {result && result.records.length > 0 ? (
           <div className="table-scroll"><table>
             <thead><tr>
-              <th scope="col">{definition.reference}</th><th scope="col">{definition.name}</th>
-              <th scope="col">{definition.summary}</th><th scope="col">{programmes ? "Most recent issue" : definition.date}</th>
+              <th scope="col">{definition.reference}</th>
+              {register === "certificates" ? <CertificateHeaders showIdentity={isAdmin} /> : <>
+                <th scope="col">{definition.name}</th>
+                <th scope="col">{definition.summary}</th><th scope="col">{programmes ? "Most recent issue" : definition.date}</th>
+              </>}
               {!programmes && <th scope="col">Status</th>}
             </tr></thead>
             <tbody>{result.records.map((row) => (
               <tr key={row.reference}>
                   <td>{programmes && !isAdmin ? row.reference : <Link className="record-link" href={href(page, row.reference)} prefetch={false}>{row.reference}</Link>}</td>
-                <td className="cell-strong">{row.name}</td><td>{row.summary || "—"}</td><td className="nowrap">{formatRegisterDate(row.date)}</td>
+                {register === "certificates" ? <CertificateCells row={row} showIdentity={isAdmin} /> : <>
+                  <td className="cell-strong">{row.name}</td><td>{row.summary || "—"}</td><td className="nowrap">{formatRegisterDate(row.date)}</td>
+                </>}
                 {!programmes && <td>{row.status ? <StatusBadge status={statusLabel(row.status)} /> : "—"}</td>}
               </tr>
             ))}</tbody>

@@ -81,7 +81,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
   await assert.rejects(migrate(""), /Set ADMIN_BOOTSTRAP_PASSWORD/);
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql/);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql\./);
   assert.match((await migrate(randomBytes(24).toString("hex"))).stdout, /No pending migrations/);
 
   backend = spawn(process.execPath, ["server.mjs"], {
@@ -405,24 +405,47 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal((await verify(endpoint, "centre", centre)).result.record.loc, "Boston, Massachusetts");
     const cert = {
       register: "certificates", action: "create", name: "Test Learner", programme: programme.code, centre,
-      registrar: "INTEG", date: "2026-09-14", grades: ["A"], maskedIdentity: "X****123",
+      registrar: "INTEG", date: "2026-09-14", grades: ["A"],
     };
-    const created = await Promise.all([post("manage", cert), post("manage", { ...cert, name: "Second Learner" })]);
+    const passport = "X12345678";
+    const dateOfBirth = "2000-02-29";
+    await post("manage", { ...cert, dateOfBirth: "2001-02-29" }, 400);
+    await post("manage", { ...cert, dateOfBirth: "2026-09-15" }, 400);
+    const created = await Promise.all([
+      post("manage", { ...cert, dateOfBirth, passport }),
+      post("manage", { ...cert, name: "Second Learner", maskedIdentity: "X****123" }),
+    ]);
     const [{ reference }, { reference: replacement }] = created;
     assert.notEqual(reference, replacement);
     assert.match(reference, /^AIPQ\/TADMIN\/2026\/\d+$/);
     const before = (await verify(endpoint, "cert", reference)).result;
     assert.match(before.record.learnerRef, /^AIPQ\/INTEG\/TADMIN\/2026\/\d+$/);
     assert.equal(before.record.subjects[0].name, "Original Subject");
+    assert.equal(before.record.passport, "••••5678");
+    assert.ok(!JSON.stringify(before).includes(passport) && !JSON.stringify(before).includes(dateOfBirth));
+    const [listed] = (await get(`certificates?${new URLSearchParams({ q: before.record.learnerRef })}`)).records;
+    assert.equal(listed.learnerReference, before.record.learnerRef);
+    assert.equal(listed.centreName, centreData.name);
+    assert.equal(listed.registrar, "INTEG");
+    assert.equal(listed.dateOfBirth, dateOfBirth);
+    assert.equal(listed.passport, passport);
+    const search = await get("search?q=Test+Learner");
+    assert.ok(search.results.some((entry) => entry.reference === reference));
+    assert.ok(!JSON.stringify(search).includes(passport) && !JSON.stringify(search).includes(dateOfBirth));
 
     const { version } = await readEditor("programmes", programme.code);
     await post("manage", { ...programme, action: "edit", reference: programme.code, version,
       subjects: [{ code: "SUB2", name: "Revised Subject", credits: 20 }], grades: ["C"] }, 200);
     const oldCert = await readEditor("certificates", reference);
+    assert.equal(oldCert.dateOfBirth, dateOfBirth);
+    assert.equal(oldCert.passport, passport);
     await post("manage", { ...cert, action: "edit", reference, version: oldCert.version, grades: ["B"] }, 200);
     await post("manage", { ...cert, action: "edit", reference, version: oldCert.version, grades: ["B"] }, 409);
     assert.deepEqual((await verify(endpoint, "cert", reference)).result.record.subjects,
       [{ code: "SUB1", name: "Original Subject", grade: "B", credits: 15 }]);
+    const editedCert = await readEditor("certificates", reference);
+    assert.equal(editedCert.dateOfBirth, dateOfBirth);
+    assert.equal(editedCert.passport, passport);
 
     const qr = new URL("/qr", endpoint);
     qr.searchParams.set("ref", reference);
@@ -471,7 +494,9 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal((await get(`certificates?${filter}`)).total, 3);
     const exported = await adminRequest(`certificates?export=1&${filter}`, { token });
     assert.match(exported.headers.get("content-type"), /^text\/csv/);
-    assert.equal((await exported.text()).trim().split("\r\n").length, 4);
+    const csv = await exported.text();
+    assert.equal(csv.trim().split("\r\n").length, 4);
+    assert.ok(!csv.includes(passport) && !csv.includes(dateOfBirth));
     for (const register of ["centres", "memberships", "audit"]) {
       const csv = await adminRequest(`${register}?export=1`, { token });
       assert.equal(csv.status, 200);
@@ -493,7 +518,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal((await get("dashboard?period=12m")).issuanceTrend.length, 12);
     assert.ok((await get("dashboard?period=all")).issuanceTrend.length >= 1);
     assert.equal((await adminRequest("dashboard?period=invalid", { token })).status, 400);
-    assert.equal((await get("centres?renewals=overdue")).total, 0);
+    assert.equal((await get(`centres?${new URLSearchParams({ q: centre, renewals: "overdue" })}`)).total, 0);
 
     const connection = new pg.Client({ connectionString: testUrl.href });
     await connection.connect();

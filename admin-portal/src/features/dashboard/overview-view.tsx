@@ -29,6 +29,7 @@ export type OverviewQuickAction = {
   href: string;
   icon: "certificate" | "centre" | "membership";
   primary?: boolean;
+  scroll?: boolean;
 };
 
 export type OverviewAttentionItem = {
@@ -448,6 +449,7 @@ export function OverviewView({
                 key={action.label}
                 href={action.href}
                 prefetch={false}
+                scroll={action.scroll}
                 className={`quick-action-btn ${action.primary ? "is-primary" : "is-secondary"}`}
               >
                 <span className={`quick-action-icon icon-${action.icon}`}>

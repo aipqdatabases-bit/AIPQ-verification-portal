@@ -568,6 +568,23 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .modal-heading p { margin-top: 4px; color: var(--muted); }
 .modal-footer { justify-content: flex-end; border-top: 1px solid var(--line); }
 .modal-body { padding: 18px 21px 21px; }
+.issue-certificate-dialog[open] { display: flex; flex-direction: column; }
+.issue-certificate-dialog .modal-heading { align-items: flex-start; justify-content: flex-start; }
+.issue-certificate-dialog .modal-heading h2 { font-size: 19px; }
+.issue-certificate-dialog .modal-heading p { font-size: 13px; }
+.issue-certificate-dialog .modal-heading > .icon-button { margin-left: auto; }
+.issue-heading-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 8px; background: #e7f4ed; color: #21604e; }
+.issue-certificate-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.issue-certificate-body { overflow-y: auto; }
+.issue-field { display: grid; align-content: start; gap: 4px; }
+.issue-certificate-body .form-grid label { font-size: 13px; }
+.issue-certificate-body .form-grid :is(input, select) { font-size: 14px; }
+.issue-required { color: #a51e2d; }
+.issue-field-hint { color: var(--muted); font-size: 12px; font-weight: 400; }
+.issue-certificate-dialog .admin-form-content { display: grid; gap: 14px; }
+.issue-guide { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 11px 13px; border: 1px solid #d5e1f4; border-radius: 7px; background: #eff4fb; color: var(--navy); font-size: 13px; }
+.issue-guide svg { margin-top: 2px; color: var(--blue); }
+.issue-certificate-dialog .modal-footer { flex-shrink: 0; background: #f6f8fb; }
 .form-grid, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 17px; }
 .form-grid label, .subject-fields label { display: grid; align-content: start; gap: 4px; font-size: 14px; font-weight: 650; }
 .form-grid input, .form-grid select, .form-grid textarea { min-width: 0; width: 100%; min-height: 39px; border: 1px solid var(--line); border-radius: 7px; background: white; padding: 7px 10px; font-weight: 400; }

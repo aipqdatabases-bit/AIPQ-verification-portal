@@ -1,5 +1,6 @@
 import { readLive } from "@/data/live-server";
-import { isLiveRegister, type DashboardDetails, type DashboardPeriod, type OverviewResult } from "@/domain/live";
+import { isLiveRegister, type DashboardDetails, type DashboardPeriod, type EditorData, type OverviewResult } from "@/domain/live";
+import { LiveIssueCertificateDialog } from "@/features/registers/issue-certificate-dialog";
 import { OverviewView, type OverviewActivityRow, type OverviewQuickAction } from "./overview-view";
 
 function formatActionLabel(register: string, action: string) {
@@ -45,13 +46,19 @@ function activityHref(register: string, action: string, target: string) {
 export async function LiveDashboard({
   isAdmin,
   period,
+  issue,
 }: {
   isAdmin: boolean;
   period: DashboardPeriod;
+  issue: boolean;
 }) {
-  const [{ data: overview }, details] = await Promise.all([
+  const showIssueDialog = isAdmin && issue;
+  const overviewHref = period === "6m" ? "/" : `/?period=${period}`;
+  const issueHref = `${overviewHref}${overviewHref.includes("?") ? "&" : "?"}issue=1`;
+  const [{ data: overview }, details, editor] = await Promise.all([
     readLive<OverviewResult>("overview"),
     isAdmin ? readLive<DashboardDetails>("dashboard", new URLSearchParams({ period })) : null,
+    showIssueDialog ? readLive<EditorData>("manage", new URLSearchParams({ register: "certificates" })) : null,
   ]);
 
   const stats = details?.data ?? null;
@@ -73,7 +80,7 @@ export async function LiveDashboard({
 
   const quickActions: OverviewQuickAction[] = isAdmin
     ? [
-        { label: "Issue Certificate", href: "/certificates?new=1", icon: "certificate", primary: true },
+        { label: "Issue Certificate", href: issueHref, icon: "certificate", primary: true, scroll: false },
         { label: "Add Learning Centre", href: "/centres?new=1", icon: "centre" },
         { label: "Add Membership", href: "/memberships?new=1", icon: "membership" },
       ]
@@ -100,7 +107,7 @@ export async function LiveDashboard({
     ? Date.parse(stats.serverTime)
     : null;
 
-  return (
+  return <>
     <OverviewView
       data={{
         period,
@@ -136,5 +143,6 @@ export async function LiveDashboard({
         renderedAt,
       }}
     />
-  );
+    {showIssueDialog && <LiveIssueCertificateDialog options={editor?.data ?? null} close={overviewHref} resultBase="/certificates" />}
+  </>;
 }
