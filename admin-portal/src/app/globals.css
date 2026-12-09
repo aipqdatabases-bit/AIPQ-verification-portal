@@ -59,10 +59,8 @@ button:disabled { opacity: .48; cursor: default; }
 .admin-sidebar-link { color: #d9e3f2; }
 .admin-sidebar-link > span { color: inherit; }
 .admin-sidebar-link svg { color: #9db3d0; }
-.admin-sidebar-link:hover { color: white; }
-.admin-sidebar-link:hover::before { background: #ffffff0e; }
-.admin-sidebar-link[aria-current="page"] { color: var(--gold); font-weight: 650; }
-.admin-sidebar-link[aria-current="page"]::before { background: #263b57; box-shadow: inset 3px 0 var(--gold); }
+.admin-sidebar-link:hover { background: #ffffff0e; color: white; }
+.admin-sidebar-link[aria-current="page"] { background: #263b57; box-shadow: inset 3px 0 var(--gold); color: var(--gold); font-weight: 650; }
 .admin-sidebar-link[aria-current="page"] svg { color: inherit; }
 .admin-sidebar-link > .admin-sidebar-count { background: #e6c37c26; color: #f3d899; font-weight: 650; }
 .admin-sidebar :focus-visible { outline-color: var(--gold); }

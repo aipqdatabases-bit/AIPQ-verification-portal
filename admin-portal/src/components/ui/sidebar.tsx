@@ -123,7 +123,7 @@ export function SidebarLink({ link, className, badge, ...props }: Omit<Component
   const showLabel = !animate || open;
   return (
     <Link {...props} href={link.href} aria-label={link.label} title={showLabel ? undefined : link.label}
-      className={cn("flex items-center justify-start gap-2 group/sidebar py-2", className)}>
+      className={cn("flex items-center justify-start gap-5 group/sidebar px-[9px] py-2", className)}>
       {link.icon}
       <motion.span initial={false}
         animate={{ display: showLabel ? "inline-block" : "none", opacity: showLabel ? 1 : 0 }}

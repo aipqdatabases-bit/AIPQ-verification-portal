@@ -24,9 +24,9 @@ function SidebarBrand({ close }: { close: () => void }) {
   const { open } = useSidebar();
   return (
     <Link href="/" aria-label="AIPQ overview" onClick={close}
-      className={`flex h-10 items-center overflow-hidden rounded-md ${open ? "w-48 px-2" : "-ml-1 w-9 px-1"}`}>
-      <Image className="h-auto max-w-none shrink-0" src="/brand/aipq-footer.svg"
-        width={open ? 176 : 106} height={open ? 49 : 29} alt="" priority />
+      className={`flex shrink-0 items-center rounded-md ${open ? "w-48 max-w-full px-2 py-1" : "-ml-1 h-10 w-9 overflow-hidden px-1"}`}>
+      <Image className={`h-auto shrink-0 ${open ? "max-w-full" : "max-w-none"}`} src="/brand/aipq-footer.svg"
+        width={open ? 176 : 106} height={open ? 49 : 29} alt="" loading="eager" />
     </Link>
   );
 }
@@ -35,7 +35,7 @@ function SidebarGroup({ label, children }: { label: string; children: ReactNode 
   const { open } = useSidebar();
   return (
     <div className="mt-5">
-      <p aria-hidden={!open} className={`admin-sidebar-group mb-2 whitespace-pre text-[11px] font-bold tracking-widest ${open ? "" : "invisible"}`}>{label}</p>
+      <p aria-hidden={!open} className={`admin-sidebar-group mb-2 ml-1 whitespace-pre text-[11px] font-bold tracking-widest ${open ? "" : "invisible"}`}>{label}</p>
       {children}
     </div>
   );
@@ -154,7 +154,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
         key={section}
         link={{ href: section === "overview" ? "/" : `/${section}`, label: title, icon: <Icon size={18} aria-hidden="true" /> }}
         prefetch={mode === "demo" ? undefined : false}
-        className="admin-sidebar-link relative z-0 h-10 rounded-md before:absolute before:inset-y-0 before:-inset-x-1 before:-z-10 before:rounded-md"
+        className="admin-sidebar-link h-10 rounded-md"
         aria-current={active === section ? "page" : undefined}
         onClick={() => setMenu(false)}
         badge={section === "reports" && reportCount > 0 && <span className="admin-sidebar-count ml-auto rounded-full px-2 text-xs">{reportCount}</span>}
@@ -169,7 +169,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
         <SidebarBody className="admin-sidebar sticky top-0 z-40 h-dvh self-start overflow-x-hidden overflow-y-auto"
           mobileClassName="admin-sidebar" mobileBarClassName="admin-sidebar">
           <SidebarBrand close={() => setMenu(false)} />
-          <nav className="mt-6 flex-1" aria-label="Administration">
+          <nav className="-mx-1 mt-6 flex-1" aria-label="Administration">
           {navLink("overview")}
           {navigationGroups.map(({ label, sections }) => {
             const visible = sections.filter((section) =>
