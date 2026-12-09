@@ -3,8 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleHelp, LogOut, Search } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Bell, Calendar, Check, ChevronDown, ChevronRight, CircleHelp, CreditCard, FileWarning, LogOut, Search } from "lucide-react";
 import type { Register, Section } from "@/domain/admin";
 import { isLiveRegister, statusLabel, type AdminUser, type SearchResult } from "@/domain/live";
 import { canView, registers, staff } from "@/domain/registers";
@@ -13,6 +13,12 @@ import { useAdmin } from "@/data/use-admin";
 import { navigation, navigationGroups } from "./navigation";
 import { Modal, StatusBadge } from "./ui";
 import { Sidebar, SidebarBody, SidebarLink, useSidebar } from "./ui/sidebar";
+
+export type ShellAlerts = {
+  overdueApprovals: number;
+  renewalsDue: number;
+  outstandingPayments: number;
+} | null;
 
 function SidebarBrand({ close }: { close: () => void }) {
   const { open } = useSidebar();
@@ -35,9 +41,10 @@ function SidebarGroup({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export function AdminShell({ children, workspace: access }: {
+export function AdminShell({ children, workspace: access, alerts = null }: {
   children: ReactNode;
   workspace: { mode: "demo" } | { mode: "live"; user: AdminUser };
+  alerts?: ShellAlerts;
 }) {
   const { mode } = access;
   const pathname = usePathname();
@@ -47,13 +54,16 @@ export function AdminShell({ children, workspace: access }: {
   const current = staff.find((account) => account.role === workspace.role)!;
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"search" | "account" | null>(null);
+  const [popover, setPopover] = useState<"notifications" | "account" | null>(null);
   const [query, setQuery] = useState("");
   const [liveSearch, setLiveSearch] = useState<{ query: string; results: SearchResult[]; error?: string }>();
   const [searching, setSearching] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
+  const actionsRef = useRef<HTMLDivElement>(null);
 
   function openSearch() {
+    setPopover(null);
     setQuery("");
     setLiveSearch(undefined);
     setDialog("search");
@@ -61,14 +71,26 @@ export function AdminShell({ children, workspace: access }: {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenu(false);
+      if (event.key === "Escape") {
+        setMenu(false);
+        setPopover(null);
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         openSearch();
       }
     }
+    function onPointerDown(event: MouseEvent) {
+      if (actionsRef.current && !actionsRef.current.contains(event.target as Node)) {
+        setPopover(null);
+      }
+    }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
   }, []);
 
   const search = query.trim().toLowerCase();
@@ -80,6 +102,17 @@ export function AdminShell({ children, workspace: access }: {
     .slice(0, 10) : [];
   const reportCount = workspace.records.reports.filter((report) => report.status === "Open").length;
   const live = access.mode === "live";
+  const demoAlertCount = !live ? reportCount : 0;
+  const liveAlertCount = alerts
+    ? alerts.overdueApprovals + alerts.renewalsDue + alerts.outstandingPayments
+    : 0;
+  const hasNotifications = live ? liveAlertCount > 0 : demoAlertCount > 0;
+  const accountLabel = live
+    ? (access.user.role === "admin" ? "AIPQ Admin" : "AIPQ Staff")
+    : current.name;
+  const accountInitial = live
+    ? (access.user.role === "admin" ? "A" : access.user.email.charAt(0).toUpperCase())
+    : current.initials;
 
   async function signOut() {
     setSigningOut(true);
@@ -152,24 +185,105 @@ export function AdminShell({ children, workspace: access }: {
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">
-            <span className="breadcrumb-root">Administration</span><ChevronRight className="breadcrumb-root" size={13} />
-            <strong>{navigation[active]?.title ?? "Page"}</strong>
+            <span className={`topbar-eyebrow${active === "overview" ? " is-overview" : ""}`}>Administration</span>
+            {active !== "overview" && (
+              <>
+                <ChevronRight className="breadcrumb-root" size={13} />
+                <strong>{navigation[active]?.title ?? "Page"}</strong>
+              </>
+            )}
           </div>
-          <div className="topbar-actions">
-            <button type="button" className="search-trigger" onClick={openSearch} aria-label="Search registers">
-              <Search size={17} /><span>Search registers</span><kbd>Ctrl K</kbd>
+          <div className="topbar-actions" ref={actionsRef}>
+            <button type="button" className="search-trigger" onClick={openSearch} aria-label="Search certificates, centres, members">
+              <Search size={16} aria-hidden="true" />
+              <span>Search certificates, centres, members...</span>
             </button>
-            {live && <div className="live-account">
-              <span className="live-account-email">{access.user.email}</span>
-              <button type="button" className="button secondary sign-out" onClick={signOut} disabled={signingOut} aria-label="Sign out" title="Sign out">
-                <LogOut size={16} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
+            <div className="topbar-popover-wrap">
+              <button
+                type="button"
+                className="topbar-bell"
+                aria-label="Notifications"
+                aria-expanded={popover === "notifications"}
+                onClick={() => setPopover(popover === "notifications" ? null : "notifications")}
+              >
+                <Bell size={18} aria-hidden="true" />
+                {hasNotifications && <span className="topbar-bell-dot" aria-hidden="true" />}
               </button>
-            </div>}
-            {mode === "demo" && <button type="button" className="profile-button" onClick={() => setDialog("account")} aria-label="Switch demo account">
-              <span className="avatar">{current.initials}</span>
-              <span className="profile-name"><strong>{current.name}</strong><small>{current.role}</small></span>
-              <ChevronDown size={14} />
-            </button>}
+              {popover === "notifications" && (
+                <div className="topbar-popover" role="dialog" aria-label="Notifications">
+                  <div className="topbar-popover-head">
+                    <strong>Attention needed</strong>
+                    {active !== "overview" && (
+                      <Link href="/#attention-needed" className="text-link" onClick={() => setPopover(null)}>Dashboard</Link>
+                    )}
+                  </div>
+                  {live ? (
+                    alerts ? (
+                      <ul className="topbar-alert-list">
+                        <li>
+                          <Link href="/centres?renewals=overdue" prefetch={false} onClick={() => setPopover(null)}>
+                            <FileWarning size={15} /> <span>{alerts.overdueApprovals} centre approvals overdue</span>
+                          </Link>
+                        </li>
+                        <li>
+                          <Link href="/centres?renewals=soon" prefetch={false} onClick={() => setPopover(null)}>
+                            <Calendar size={15} /> <span>{alerts.renewalsDue} centre approvals expiring</span>
+                          </Link>
+                        </li>
+                        <li>
+                          <Link href="/memberships?payment=outstanding" prefetch={false} onClick={() => setPopover(null)}>
+                            <CreditCard size={15} /> <span>{alerts.outstandingPayments} memberships with outstanding payments</span>
+                          </Link>
+                        </li>
+                      </ul>
+                    ) : <p className="muted topbar-popover-empty">Data not available</p>
+                  ) : (
+                    <ul className="topbar-alert-list">
+                      <li>
+                        <Link href="/reports" onClick={() => setPopover(null)}>
+                          <FileWarning size={15} /> <span>{reportCount} open fraud {reportCount === 1 ? "report" : "reports"}</span>
+                        </Link>
+                      </li>
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="topbar-popover-wrap">
+              <button
+                type="button"
+                className="profile-button"
+                aria-expanded={live ? popover === "account" : undefined}
+                aria-label={live ? "Account menu" : "Switch demo account"}
+                onClick={() => {
+                  if (live) setPopover(popover === "account" ? null : "account");
+                  else setDialog("account");
+                }}
+              >
+                <span className={`avatar${live ? " avatar-navy" : ""}`}>{accountInitial}</span>
+                <span className="profile-name"><strong>{accountLabel}</strong></span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              {live && popover === "account" && (
+                <div className="topbar-popover topbar-account-menu" role="dialog" aria-label="Account details">
+                  <div className="topbar-account-info">
+                    <strong>{accountLabel}</strong>
+                    <span>{access.user.email}</span>
+                    <small>{access.user.role === "admin" ? "Administrator" : "Staff member"}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary sign-out-menu"
+                    onClick={signOut}
+                    disabled={signingOut}
+                    aria-label="Sign out"
+                  >
+                    <LogOut size={15} aria-hidden="true" />
+                    <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
         <main className="content" id="main">

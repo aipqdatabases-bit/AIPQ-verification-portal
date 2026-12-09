@@ -50,11 +50,13 @@ async function readOverview() {
 
 const certificateCsvColumns = ["reference", "name", "programme", "centre", "date", "registrar", "grades", "maskedIdentity", "overallResult", "status"];
 const issuedThisWeek = "issue_date BETWEEN date_trunc('week', now() AT TIME ZONE 'UTC')::date AND (now() AT TIME ZONE 'UTC')::date";
-const upcomingRenewals = `status = 'approved' AND (CASE
+const validThroughIso = `(CASE
     WHEN approval_valid_through ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN approval_valid_through
     WHEN approval_valid_through ~* '^(January|February|March|April|May|June|July|August|September|October|November|December) [1-9][0-9]{3}$'
       THEN (to_date(approval_valid_through, 'FMMonth YYYY') + interval '1 month - 1 day')::date::text
-  END) BETWEEN current_date::text AND (current_date + 90)::text`;
+  END)`;
+const upcomingRenewals = `status = 'approved' AND ${validThroughIso} BETWEEN current_date::text AND (current_date + 90)::text`;
+const overdueApprovals = `status = 'approved' AND ${validThroughIso} < current_date::text`;
 const outstandingPayments = "payment_status IN ('due', 'overdue')";
 
 async function readPage(key, q, status, page, limit, filters = {}, exporting = false) {
@@ -81,6 +83,7 @@ async function readPage(key, q, status, page, limit, filters = {}, exporting = f
   }
   if (key === "certificates" && filters.period === "week") conditions.push(issuedThisWeek);
   if (key === "centres" && filters.renewals === "soon") conditions.push(upcomingRenewals);
+  if (key === "centres" && filters.renewals === "overdue") conditions.push(overdueApprovals);
   const where = `${conditions.join(" AND ")} AND ($1 = '' OR strpos(lower(${reference}), lower($1)) > 0
     OR strpos(lower(${name}), lower($1)) > 0 OR strpos(lower(${summary}), lower($1)) > 0)`;
   const db = registerPool();
@@ -160,15 +163,117 @@ export async function readAdminRoute(url, actor) {
   return reply(200, await readPage(key, q, status, page, limit, filters));
 }
 
-export async function dashboardDetails() {
+export async function dashboardDetails(url) {
+  const requestedPeriod = url?.searchParams?.get("period")?.trim();
+  const period = requestedPeriod || "6m";
+  if (!["3m", "6m", "12m", "all"].includes(period)) {
+    return reply(400, { error: "Choose a valid reporting period." });
+  }
+  const months = period === "3m" ? 3 : period === "12m" ? 12 : period === "6m" ? 6 : null;
   const db = registerPool();
-  const [metrics, programmeCounts] = await Promise.all([
+  const trendQuery = months
+    ? db.query(`
+        WITH bounds AS (
+          SELECT date_trunc('month', (now() AT TIME ZONE 'UTC')::date)::date AS end_month
+        ),
+        series AS (
+          SELECT generate_series(
+            (SELECT end_month FROM bounds) - (($1::int - 1) * interval '1 month'),
+            (SELECT end_month FROM bounds),
+            interval '1 month'
+          )::date AS month_start
+        )
+        SELECT
+          to_char(s.month_start, 'YYYY-MM') AS month,
+          to_char(s.month_start, 'FMMon') AS label,
+          to_char(s.month_start, 'FMMon YYYY') AS "fullLabel",
+          count(c.reference_number)::int AS count
+        FROM series s
+        LEFT JOIN aipq.certificates c
+          ON NOT c.is_demo
+          AND c.issue_date >= s.month_start
+          AND c.issue_date < (s.month_start + interval '1 month')::date
+        GROUP BY s.month_start
+        ORDER BY s.month_start
+      `, [months])
+    : db.query(`
+        SELECT
+          to_char(date_trunc('month', issue_date), 'YYYY-MM') AS month,
+          to_char(date_trunc('month', issue_date), 'FMMon ''YY') AS label,
+          to_char(date_trunc('month', issue_date), 'FMMon YYYY') AS "fullLabel",
+          count(*)::int AS count
+        FROM aipq.certificates
+        WHERE NOT is_demo
+        GROUP BY date_trunc('month', issue_date)
+        ORDER BY date_trunc('month', issue_date)
+      `);
+  const comparisonQuery = months
+    ? db.query(`
+        WITH bounds AS (
+          SELECT date_trunc('month', (now() AT TIME ZONE 'UTC')::date)::date AS end_month
+        )
+        SELECT
+          count(*) FILTER (
+            WHERE c.issue_date >= (bounds.end_month - (($1::int - 1) * interval '1 month'))::date
+              AND c.issue_date < (bounds.end_month + interval '1 month')::date
+          )::int AS "currentCount",
+          count(*) FILTER (
+            WHERE c.issue_date >= (bounds.end_month - (($1::int * 2 - 1) * interval '1 month'))::date
+              AND c.issue_date < (bounds.end_month - (($1::int - 1) * interval '1 month'))::date
+          )::int AS "previousCount"
+        FROM aipq.certificates c
+        CROSS JOIN bounds
+        WHERE NOT c.is_demo
+      `, [months])
+    : Promise.resolve({ rows: [] });
+
+  const [metrics, programmeCounts, trend, comparison, activity] = await Promise.all([
     db.query(`SELECT
       (SELECT count(*)::int FROM aipq.certificates WHERE NOT is_demo AND ${issuedThisWeek}) AS "issuedThisWeek",
       (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND ${upcomingRenewals}) AS "renewalsDue",
-      (SELECT count(*)::int FROM aipq.memberships WHERE NOT is_demo AND ${outstandingPayments}) AS "outstandingPayments"`),
-    db.query(`SELECT qualification_code AS code, count(*)::int AS total FROM aipq.certificates WHERE NOT is_demo
-      GROUP BY qualification_code ORDER BY total DESC, code LIMIT 12`),
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND ${overdueApprovals}) AS "overdueApprovals",
+      (SELECT count(*)::int FROM aipq.memberships WHERE NOT is_demo AND ${outstandingPayments}) AS "outstandingPayments",
+      (SELECT count(*)::int FROM aipq.certificates WHERE NOT is_demo) AS "totalCertificates",
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND status = 'approved') AS "activeCentres",
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND status = 'suspended') AS "suspendedCentres"`),
+    db.query(`SELECT c.qualification_code AS code, COALESCE(p.name, max(c.qualification_name)) AS name, count(*)::int AS total
+      FROM aipq.certificates c
+      LEFT JOIN aipq.programmes p ON p.code = c.qualification_code
+      WHERE NOT c.is_demo
+      GROUP BY c.qualification_code, p.name ORDER BY total DESC, code`),
+    trendQuery,
+    comparisonQuery,
+    db.query(`
+      SELECT a.sequence::text, a.event,
+        COALESCE(c.learner_name, lc.name, m.name, p.name) AS "targetName"
+      FROM aipq.admin_audit a
+      LEFT JOIN aipq.certificates c
+        ON a.event->>'register' = 'certificates' AND c.reference_number = a.event->>'target' AND NOT c.is_demo
+      LEFT JOIN aipq.learning_centres lc
+        ON a.event->>'register' = 'centres' AND lc.approval_id = a.event->>'target' AND NOT lc.is_demo
+      LEFT JOIN aipq.memberships m
+        ON a.event->>'register' = 'memberships' AND m.membership_number = a.event->>'target' AND NOT m.is_demo
+      LEFT JOIN aipq.programmes p
+        ON a.event->>'register' = 'programmes' AND p.code = a.event->>'target'
+      ORDER BY a.sequence DESC
+      LIMIT 8
+    `),
   ]);
-  return reply(200, { ...metrics.rows[0], programmes: programmeCounts.rows });
+
+  const compareRow = comparison.rows[0];
+  const changePercent = compareRow && compareRow.previousCount > 0
+    ? Math.round(((compareRow.currentCount - compareRow.previousCount) / compareRow.previousCount) * 1000) / 10
+    : null;
+
+  return reply(200, {
+    ...metrics.rows[0],
+    period,
+    serverTime: new Date().toISOString(),
+    programmes: programmeCounts.rows,
+    issuanceTrend: trend.rows,
+    certificateComparison: compareRow
+      ? { currentCount: compareRow.currentCount, previousCount: compareRow.previousCount, changePercent }
+      : null,
+    recentActivity: activity.rows,
+  });
 }

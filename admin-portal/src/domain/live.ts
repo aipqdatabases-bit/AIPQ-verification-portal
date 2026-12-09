@@ -46,11 +46,27 @@ export type RegisterRow = { reference: string; name: string; summary: string | n
 export type RegisterResults = { records: RegisterRow[]; total: number; page: number; limit: number };
 export type SearchResult = RegisterRow & { register: LiveRegister };
 export type OverviewResult = { totals: Record<Exclude<LiveRegister, "programmes">, Record<string, number>> };
+export type DashboardPeriod = "3m" | "6m" | "12m" | "all";
+export type IssuanceTrendPoint = { month: string; label: string; fullLabel: string; count: number };
+export type RecentActivityItem = {
+  sequence: string;
+  event: { actor: string; register: string; action: string; target: string; at: string; detail: Record<string, unknown> };
+  targetName: string | null;
+};
 export type DashboardDetails = {
   issuedThisWeek: number;
   renewalsDue: number;
+  overdueApprovals: number;
   outstandingPayments: number;
-  programmes: { code: string; total: number }[];
+  totalCertificates: number;
+  activeCentres: number;
+  suspendedCentres: number;
+  period: DashboardPeriod;
+  serverTime?: string;
+  programmes: { code: string; name?: string | null; total: number }[];
+  issuanceTrend: IssuanceTrendPoint[];
+  certificateComparison: { currentCount: number; previousCount: number; changePercent: number | null } | null;
+  recentActivity: RecentActivityItem[];
 };
 
 export type CatalogueSubject = { code: string | null; name: string; credits: number | null; grade?: string };

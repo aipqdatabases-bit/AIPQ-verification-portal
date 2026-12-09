@@ -19,6 +19,11 @@ export function adminConfig() {
     && !process.env.RAILWAY_ENVIRONMENT_ID;
   if ((!secure && !local) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
 
+  const previewSession = process.env.AIPQ_UI_PREVIEW_SESSION;
+  const preview = process.env.NODE_ENV === "development" && process.env.AIPQ_UI_PREVIEW === "true"
+    && local && url.origin === "http://127.0.0.1:3002" && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(apiUrl)
+    && isAdminToken(previewSession);
+
   return {
     apiUrl,
     serviceToken,
@@ -26,6 +31,7 @@ export function adminConfig() {
     host: url.host,
     cookie: secure ? "__Host-aipq-session" : "aipq-local-session",
     cookieOptions: { httpOnly: true, secure, sameSite: "lax" as const, path: "/" },
+    previewSession: preview ? previewSession : undefined,
   };
 }
 
@@ -39,6 +45,7 @@ export function isAdminOrigin(request: Request, config: AdminConfig) {
 }
 
 export async function sessionToken(config: AdminConfig) {
+  if (config.previewSession) return config.previewSession;
   const token = (await cookies()).get(config.cookie)?.value;
   return isAdminToken(token) ? token : undefined;
 }

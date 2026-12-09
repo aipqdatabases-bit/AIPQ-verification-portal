@@ -39,7 +39,7 @@ export async function DELETE(request: Request) {
   if (!isAdminOrigin(request, config)) return adminError(403, "Open sign-out on the admin portal address.");
 
   const token = await sessionToken(config);
-  if (token) {
+  if (token && !config.previewSession) {
     const upstream = await callAdminBackend(config, "session", { method: "DELETE", token });
     await upstream.body?.cancel();
     if (upstream.status !== 204) return adminError(503, "Sign-out is temporarily unavailable.");

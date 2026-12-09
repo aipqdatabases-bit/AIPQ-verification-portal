@@ -25,15 +25,19 @@ The migration creates the initial account once. After it succeeds, you can remov
 
 Run `npm run lint`, `npm run typecheck` and `npm run build` from this folder.
 
-## Demo workflows
+## Preview the hosted UI locally
 
-For local fixture workflows, set `ADMIN_DEMO_MODE=true` in `.env.local`, remove `ADMIN_API_URL`, and run the admin portal in development mode. Use the account menu to switch demo roles.
+From the repository root, install the dependencies for both apps, then start the preview:
 
-- Search, filter, view, edit and export register records. Create certificates, centres, memberships and programmes using the matching register.
-- Add transcript subjects to certificates. Certificate revocation and supersession collect the register details required by each status.
-- Review fraud reports, update their status and add notes. The report queue uses fixtures for the public portal's email-based submission flow.
-- Download the certificate import template, preview a CSV, and commit the batch to the demo register.
-- Changes and role selection persist in this browser. Clear the site's browser storage to restore the fixtures. Use fictional information in this workspace.
+~~~sh
+npm --prefix backend ci
+npm --prefix admin-portal ci
+npm --prefix admin-portal run dev:preview
+~~~
+
+Open [127.0.0.1:3002](http://127.0.0.1:3002). The preview renders the same admin pages as the hosted portal and reloads changes to shared UI code as you work. It opens as the administrator automatically and can run alongside the signed-in portal on port 3001.
+
+The command starts the standard admin backend with a fresh in-memory database and sample records. Edits, imports, and account changes apply to that database and reset when you restart the preview.
 
 ## Live verification
 

@@ -22,7 +22,7 @@ const fields: Record<LiveRegister, { name: string; label: string; type?: string;
     { name: "admission", label: "Admission route", options: { programme: "Programme", experience: "Work experience" } },
     { name: "payment", label: "Payment status", options: { paid: "Paid", due: "Payment due", overdue: "Overdue", waived: "Waived", outstanding: "Outstanding" } },
   ],
-  centres: [{ name: "renewals", label: "Renewal period", options: { soon: "Due within 90 days" } }], programmes: [],
+  centres: [{ name: "renewals", label: "Renewal period", options: { soon: "Due within 90 days", overdue: "Overdue" } }], programmes: [],
 };
 
 function currentFilter(filters: RegisterFilters, name: string, limit = 200) {

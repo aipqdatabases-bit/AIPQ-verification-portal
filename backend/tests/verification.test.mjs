@@ -481,7 +481,19 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     const detail = await get(`audit?${new URLSearchParams({ register: "certificates", target: reference })}`);
     assert.equal(detail.entries.filter(({ event }) => event.action === "Status changed").length, 3);
     assert.equal((await get("audit?check=1")).valid, true);
-    assert.ok((await get("dashboard")).programmes.some(({ code, total }) => code === programme.code && total === 3));
+    const dash = await get("dashboard");
+    assert.ok(dash.programmes.some(({ code, total }) => code === programme.code && total === 3));
+    assert.equal(dash.period, "6m");
+    assert.equal(dash.issuanceTrend.length, 6);
+    assert.ok(dash.totalCertificates >= 3);
+    assert.ok(dash.activeCentres >= 1);
+    assert.equal(typeof dash.overdueApprovals, "number");
+    assert.ok(Array.isArray(dash.recentActivity) && dash.recentActivity.length > 0);
+    assert.equal((await get("dashboard?period=3m")).issuanceTrend.length, 3);
+    assert.equal((await get("dashboard?period=12m")).issuanceTrend.length, 12);
+    assert.ok((await get("dashboard?period=all")).issuanceTrend.length >= 1);
+    assert.equal((await adminRequest("dashboard?period=invalid", { token })).status, 400);
+    assert.equal((await get("centres?renewals=overdue")).total, 0);
 
     const connection = new pg.Client({ connectionString: testUrl.href });
     await connection.connect();

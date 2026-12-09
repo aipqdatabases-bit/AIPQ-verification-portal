@@ -59,7 +59,7 @@ async function handleAdmin(request) {
     if (method === "GET") {
       if (resource === "users") return listUsers();
       if (resource === "audit") return readAudit(url);
-      if (resource === "dashboard") return dashboardDetails();
+      if (resource === "dashboard") return dashboardDetails(url);
       return readEditor(url);
     }
   }

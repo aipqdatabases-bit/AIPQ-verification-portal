@@ -1,9 +1,23 @@
 import { requireWorkspace } from "@/data/live-server";
+import type { DashboardPeriod } from "@/domain/live";
 import { Dashboard } from "@/features/dashboard/dashboard";
 import { LiveDashboard } from "@/features/dashboard/live-dashboard";
 
-export default async function Home() {
-  const workspace = await requireWorkspace();
-  if (workspace.mode === "live") return <LiveDashboard isAdmin={workspace.user.role === "admin"} />;
+const validPeriods = new Set<DashboardPeriod>(["3m", "6m", "12m", "all"]);
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [workspace, query] = await Promise.all([requireWorkspace(), searchParams]);
+  const rawPeriod = typeof query.period === "string" ? query.period : "6m";
+  const period: DashboardPeriod = validPeriods.has(rawPeriod as DashboardPeriod)
+    ? (rawPeriod as DashboardPeriod)
+    : "6m";
+
+  if (workspace.mode === "live") {
+    return <LiveDashboard isAdmin={workspace.user.role === "admin"} period={period} />;
+  }
   return <Dashboard />;
 }

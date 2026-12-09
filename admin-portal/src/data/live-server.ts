@@ -61,15 +61,21 @@ export async function requireWorkspace() {
   return workspace;
 }
 
-export async function readLive<T>(resource: Exclude<Resource, "session">, params?: URLSearchParams) {
+const readLiveCached = cache(async (resource: Exclude<Resource, "session">, query: string) => {
   const config = adminConfig();
   if (!config) return { status: 503, data: null };
   const token = await sessionToken(config);
   if (!token) return { status: 401, data: null };
+  const params = query ? new URLSearchParams(query) : undefined;
   const response = await callAdminBackend(config, resource, { token, params });
   if (!response.ok) {
     await response.body?.cancel();
     return { status: response.status, data: null };
   }
-  return { status: 200, data: await response.json() as T };
+  return { status: 200, data: await response.json() as unknown };
+});
+
+export async function readLive<T>(resource: Exclude<Resource, "session">, params?: URLSearchParams) {
+  const result = await readLiveCached(resource, params?.toString() ?? "");
+  return result as { status: number; data: T | null };
 }
