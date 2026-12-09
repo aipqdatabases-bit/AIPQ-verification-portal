@@ -1,5 +1,5 @@
 export type Register = "certificates" | "centres" | "memberships" | "programmes" | "reports";
-export type Section = Register | "audit" | "bulk-import" | "team";
+export type Section = Register | "audit" | "bulk-import" | "team" | "system";
 export type Tone = "blue" | "green" | "gold" | "red" | "slate";
 export type Role = "Administrator" | "Certificate officer" | "Centre officer" | "Verification officer" | "Auditor";
 

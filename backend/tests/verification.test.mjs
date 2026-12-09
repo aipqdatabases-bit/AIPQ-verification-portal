@@ -37,19 +37,19 @@ async function stopServer(server) {
   await closed;
 }
 
-async function verify(endpoint, type, query, expectedStatus = 200) {
+async function verify(endpoint, type, query, expectedStatus = 200, timeout = 20_000) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ type, query }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeout),
   });
   assert.equal(response.status, expectedStatus);
   assert.equal(response.headers.get("cache-control"), "no-store");
   return response.json();
 }
 
-test("the portal uses the separate verification backend and PostgreSQL register", { timeout: 120_000 }, async (t) => {
+test("the portal uses the separate verification backend and PostgreSQL register", { timeout: 240_000 }, async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL, "Set TEST_DATABASE_URL to a local PostgreSQL server with CREATE DATABASE access.");
   const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
   await admin.connect();
@@ -75,13 +75,13 @@ test("the portal uses the separate verification backend and PostgreSQL register"
 
   await admin.query(`CREATE DATABASE "${databaseName}"`);
   databaseCreated = true;
-  const runDatabaseScript = (file, variables = {}) => run(process.execPath, [file], { env: { ...env, ...variables }, timeout: 20_000 });
+  const runDatabaseScript = (file, variables = {}) => run(process.execPath, [file], { env: { ...env, ...variables }, timeout: 45_000 });
   const migrate = (password = bootstrapPassword) => runDatabaseScript("db/migrate.mjs", {
     ADMIN_API_TOKEN: adminToken, ADMIN_BOOTSTRAP_PASSWORD: password,
   });
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
   await assert.rejects(migrate(""), /Set ADMIN_BOOTSTRAP_PASSWORD/);
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql/);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql/);
   assert.match((await migrate(randomBytes(24).toString("hex"))).stdout, /No pending migrations/);
 
   backend = spawn(process.execPath, ["server.mjs"], {
@@ -118,7 +118,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
       windowsHide: true,
     },
   );
-  const frontendPort = await listeningPort(frontend, /http:\/\/127\.0\.0\.1:(\d+)/, "Next.js");
+  const frontendPort = await listeningPort(frontend, /http:\/\/127\.0\.0\.1:(\d+)[\s\S]*Ready in/, "Next.js");
   const endpoint = `http://127.0.0.1:${frontendPort}/api/verification`;
 
   await t.test("serves the verification endpoint from the standalone backend", async () => {
@@ -131,7 +131,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     for (const [type, query] of [
       ["cert", certificateReference], ["centre", "Missing Centre"], ["member", "AIPQ/FDEMO/2026/01"],
     ]) {
-      const { result } = await verify(endpoint, type, query);
+      const { result } = await verify(endpoint, type, query, 200, 75_000);
       assert.equal(result.id, query);
       assert.equal(result.type, type);
       assert.equal(result.record, undefined);
@@ -200,9 +200,12 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     const staffEmail = "staff@example.com";
     const staffPassword = randomBytes(24).toString("hex");
     const { token } = await (await login(adminEmail.toUpperCase(), bootstrapPassword)).json();
-    assert.deepEqual(await (await adminRequest("users", { token })).json(), {
-      users: [{ email: adminEmail, role: "admin" }],
-    });
+    const { users: [initialUser, ...otherUsers] } = await (await adminRequest("users", { token })).json();
+    assert.deepEqual(otherUsers, []);
+    assert.equal(initialUser.email, adminEmail);
+    assert.equal(initialUser.role, "admin");
+    assert.equal(initialUser.active, true);
+    assert.ok(Date.parse(initialUser.lastSignIn));
     const body = { email: "Staff@Example.com", password: staffPassword, role: "admin" };
     const responses = await Promise.all([
       adminRequest("users", { token, method: "POST", body }),
@@ -217,8 +220,21 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal((await adminRequest("users", { token: staffToken })).status, 403);
     assert.equal((await adminRequest("users", { token: staffToken, method: "POST", body })).status, 403);
     assert.equal((await adminRequest("users", { method: "POST", body })).status, 401);
-    assert.equal((await adminRequest("session", { token: staffToken, method: "DELETE" })).status, 204);
+    for (const resource of ["audit", "manage?register=certificates", "certificates?export=1", "dashboard"]) {
+      assert.equal((await adminRequest(resource, { token: staffToken })).status, 403);
+    }
+    for (const resource of ["manage", "import"]) {
+      assert.equal((await adminRequest(resource, { token: staffToken, method: "POST", body: {} })).status, 403);
+    }
+    assert.equal((await adminRequest("users", { token, method: "PATCH", body: { email: adminEmail, active: false } })).status, 409);
+    assert.equal((await adminRequest("users", { token, method: "PATCH", body: { email: staffEmail, active: false } })).status, 200);
     assert.equal((await adminRequest("overview", { token: staffToken })).status, 401);
+    await login(staffEmail, staffPassword, 401);
+    assert.equal((await adminRequest("users", { token, method: "PATCH", body: { email: staffEmail, active: true } })).status, 200);
+    const { token: newStaffToken } = await (await login(staffEmail, staffPassword)).json();
+    assert.equal((await adminRequest("overview", { token: staffToken })).status, 401);
+    assert.equal((await adminRequest("session", { token: newStaffToken, method: "DELETE" })).status, 204);
+    assert.equal((await adminRequest("overview", { token: newStaffToken })).status, 401);
 
     const connection = new pg.Client({ connectionString: testUrl.href });
     await connection.connect();
@@ -357,6 +373,127 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     const member = await verify(endpoint, "member", "AIPQ/FDEMO/2019/01");
     assert.equal(member.result.record.name, "Existing member");
     assert.equal(member.result.isDemo, undefined);
+  });
+
+  await t.test("manages live registers, imports and exports, and verifies the audit chain", async () => {
+    const { token } = await (await login(adminEmail, bootstrapPassword)).json();
+    async function post(resource, body, status = 201) {
+      const response = await adminRequest(resource, { token, body, method: "POST" });
+      const result = await response.json();
+      assert.equal(response.status, status, JSON.stringify(result));
+      return result;
+    }
+    async function get(resource) {
+      const response = await adminRequest(resource, { token });
+      assert.equal(response.status, 200, resource);
+      return response.json();
+    }
+    const readEditor = async (register, reference) => (await get(`manage?${new URLSearchParams({ register, reference })}`)).record;
+    const programme = {
+      register: "programmes", action: "create", code: "TADMIN", name: "Test Administration", level: "Level 4",
+      grades: ["A", "B"], subjects: [{ code: "SUB1", name: "Original Subject", credits: 15 }],
+    };
+    await post("manage", programme);
+    const centreData = {
+      register: "centres", action: "create", name: "Integration Centre", country: "US", location: "Boston, MA",
+      registrar: "INTEG", date: "2020-01-01", validThrough: "2038-01-01", scope: [programme.code],
+    };
+    const { reference: centre } = await post("manage", centreData);
+    assert.match(centre, /^AIPQ\/CTR\/US\/\d{5}$/);
+    const centreRecord = await readEditor("centres", centre);
+    await post("manage", { ...centreData, action: "edit", reference: centre, version: centreRecord.version, location: "Boston, Massachusetts" }, 200);
+    assert.equal((await verify(endpoint, "centre", centre)).result.record.loc, "Boston, Massachusetts");
+    const cert = {
+      register: "certificates", action: "create", name: "Test Learner", programme: programme.code, centre,
+      registrar: "INTEG", date: "2026-09-14", grades: ["A"], maskedIdentity: "X****123",
+    };
+    const created = await Promise.all([post("manage", cert), post("manage", { ...cert, name: "Second Learner" })]);
+    const [{ reference }, { reference: replacement }] = created;
+    assert.notEqual(reference, replacement);
+    assert.match(reference, /^AIPQ\/TADMIN\/2026\/\d+$/);
+    const before = (await verify(endpoint, "cert", reference)).result;
+    assert.match(before.record.learnerRef, /^AIPQ\/INTEG\/TADMIN\/2026\/\d+$/);
+    assert.equal(before.record.subjects[0].name, "Original Subject");
+
+    const { version } = await readEditor("programmes", programme.code);
+    await post("manage", { ...programme, action: "edit", reference: programme.code, version,
+      subjects: [{ code: "SUB2", name: "Revised Subject", credits: 20 }], grades: ["C"] }, 200);
+    const oldCert = await readEditor("certificates", reference);
+    await post("manage", { ...cert, action: "edit", reference, version: oldCert.version, grades: ["B"] }, 200);
+    await post("manage", { ...cert, action: "edit", reference, version: oldCert.version, grades: ["B"] }, 409);
+    assert.deepEqual((await verify(endpoint, "cert", reference)).result.record.subjects,
+      [{ code: "SUB1", name: "Original Subject", grade: "B", credits: 15 }]);
+
+    const qr = new URL("/qr", endpoint);
+    qr.searchParams.set("ref", reference);
+    const statusChange = async (register, reference, status, fields = {}, expected = 200) => {
+      const { version } = await readEditor(register, reference);
+      return post("manage", { register, action: "status", reference, version, status, reason: "Integration test",
+        confirmed: true, ...fields }, expected);
+    };
+    await statusChange("certificates", reference, "revoked", { confirmed: false }, 400);
+    await statusChange("certificates", reference, "revoked");
+    assert.equal((await verify(endpoint, "cert", reference)).result.record.status, "revoked");
+    assert.match(await (await fetch(qr)).text(), /Revoked certificate/);
+    await statusChange("certificates", reference, "superseded", { replacement: reference }, 400);
+    await statusChange("certificates", reference, "superseded", { replacement });
+    assert.equal((await verify(endpoint, "cert", reference)).result.record.supersededBy, replacement);
+    await statusChange("certificates", reference, "valid");
+    assert.match(await (await fetch(qr)).text(), /Valid certificate/);
+    await statusChange("centres", centre, "suspended");
+    await post("manage", { ...cert, grades: ["C"] }, 400);
+    await statusChange("centres", centre, "approved");
+
+    await post("manage", { register: "memberships", action: "level", name: "Test Fellow", designation: "FTST" });
+    const membership = {
+      register: "memberships", action: "create", name: "Integration Member", level: "Test Fellow", payment: "due",
+      admission: "programme", programme: programme.code, centre, credential: reference, date: "2026-09-14", expires: "2027-09-14",
+    };
+    const { reference: member } = await post("manage", membership);
+    assert.match(member, /^AIPQ\/FTST\/2026\/\d+$/);
+    const memberRecord = await readEditor("memberships", member);
+    await post("manage", { ...membership, action: "edit", reference: member, version: memberRecord.version, title: "Test Fellow Designation" }, 200);
+    assert.equal((await verify(endpoint, "member", member)).result.record.title, "Test Fellow Designation");
+    await statusChange("memberships", member, "inactive");
+    await statusChange("memberships", member, "active");
+    await post("manage", { register: "memberships", action: "level-edit", originalLevel: "Test Fellow", name: "Test Fellow Level", designation: "FTST" }, 200);
+    assert.equal((await get("memberships?level=Test+Fellow+Level&admission=programme&payment=outstanding")).total, 1);
+
+    const importRow = { ...cert, name: "CSV Learner", grades: ["C"] };
+    const rows = [importRow, importRow, { ...importRow, grades: ["D"] }, { reference }];
+    const { results: preview } = await post("import", { action: "preview", rows }, 200);
+    assert.deepEqual(preview.map(({ status }) => status), ["ready", "duplicate", "error", "duplicate"]);
+    const { results: committed } = await post("import", { action: "commit", confirmed: true, rows }, 200);
+    assert.deepEqual(committed.map(({ status }) => status), ["imported", "duplicate", "error", "duplicate"]);
+    const { results: retried } = await post("import", { action: "commit", confirmed: true, rows }, 200);
+    assert.deepEqual(retried.map(({ status }) => status), ["duplicate", "duplicate", "error", "duplicate"]);
+    const filter = new URLSearchParams({ programme: programme.code, level: "Level 4", centre, month: "2026-09", status: "valid" });
+    assert.equal((await get(`certificates?${filter}`)).total, 3);
+    const exported = await adminRequest(`certificates?export=1&${filter}`, { token });
+    assert.match(exported.headers.get("content-type"), /^text\/csv/);
+    assert.equal((await exported.text()).trim().split("\r\n").length, 4);
+    for (const register of ["centres", "memberships", "audit"]) {
+      const csv = await adminRequest(`${register}?export=1`, { token });
+      assert.equal(csv.status, 200);
+      assert.match(csv.headers.get("content-type"), /^text\/csv/);
+      await csv.body?.cancel();
+    }
+    const detail = await get(`audit?${new URLSearchParams({ register: "certificates", target: reference })}`);
+    assert.equal(detail.entries.filter(({ event }) => event.action === "Status changed").length, 3);
+    assert.equal((await get("audit?check=1")).valid, true);
+    assert.ok((await get("dashboard")).programmes.some(({ code, total }) => code === programme.code && total === 3));
+
+    const connection = new pg.Client({ connectionString: testUrl.href });
+    await connection.connect();
+    try {
+      await assert.rejects(connection.query("UPDATE aipq.admin_audit SET event = '{}' WHERE sequence = 1"), /append-only/);
+      await connection.query("ALTER TABLE aipq.admin_audit DISABLE TRIGGER audit_append_only");
+      await connection.query("UPDATE aipq.admin_audit SET event = event || '{\"tampered\":true}'::jsonb WHERE sequence = 1");
+      await connection.query("ALTER TABLE aipq.admin_audit ENABLE TRIGGER audit_append_only");
+      assert.deepEqual(await get("audit?check=1").then(({ valid, firstError }) => ({ valid, firstError })), { valid: false, firstError: "1" });
+    } finally {
+      await connection.end();
+    }
   });
 
   await t.test("distinguishes invalid input from a database outage", async () => {

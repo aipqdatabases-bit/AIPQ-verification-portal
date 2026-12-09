@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { registerPool } from "./register.mjs";
+import { appendAudit, requireInput, transaction } from "./admin-data.mjs";
 
 const bootstrapEmail = "aipqdatabases@gmail.com";
 const sessionSeconds = 8 * 60 * 60;
@@ -92,26 +93,25 @@ export async function signIn(body) {
   }
 
   const { rows: [user] } = await pool.query(`
-    SELECT id, password_hash FROM aipq.admin_users WHERE email = $1
+    SELECT id, password_hash FROM aipq.admin_users WHERE email = $1 AND active
   `, [email]);
   if (!await matchesPassword(password, user?.password_hash)) return invalid;
 
   const token = randomBytes(32).toString("hex");
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+  const signedIn = await transaction(async (client) => {
+    const updated = await client.query(`
+      UPDATE aipq.admin_users SET last_sign_in = now() WHERE id = $1 AND active AND password_hash = $2
+    `, [user.id, user.password_hash]);
+    if (!updated.rowCount) return false;
     await client.query(`
       INSERT INTO aipq.admin_sessions (token_hash, user_id, expires_at)
       VALUES ($1, $2, now() + $3 * interval '1 second')
     `, [digest(token), user.id, sessionSeconds]);
     await client.query("DELETE FROM aipq.admin_login_attempts WHERE email_hash = $1", [emailHash]);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+    await appendAudit(client, email, "users", "Signed in", email);
+    return true;
+  });
+  if (!signedIn) return invalid;
   return reply(201, { token, maxAge: sessionSeconds });
 }
 
@@ -120,7 +120,7 @@ export async function sessionUser(token) {
   const { rows: [user] } = await registerPool().query(`
     SELECT users.email, users.role FROM aipq.admin_sessions AS sessions
     JOIN aipq.admin_users AS users ON users.id = sessions.user_id
-    WHERE sessions.token_hash = $1 AND sessions.expires_at > now()
+    WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND users.active
   `, [digest(token)]);
   return user ?? null;
 }
@@ -134,19 +134,38 @@ export async function signOut(token) {
 
 export async function listUsers() {
   const { rows } = await registerPool().query(`
-    SELECT email, role FROM aipq.admin_users ORDER BY role, email
+    SELECT email, role, active, last_sign_in AS "lastSignIn" FROM aipq.admin_users ORDER BY role, email
   `);
   return reply(200, { users: rows });
 }
 
-export async function createStaff(body) {
+export async function createStaff(body, actor) {
   const email = normalizeEmail(body?.email);
   if (!email) return reply(400, { error: "Enter a valid email address." });
   if (!validPassword(body?.password)) return reply(400, { error: "Use a password of 15 to 128 characters." });
-  const { rows: [user] } = await registerPool().query(`
-    INSERT INTO aipq.admin_users (id, email, role, password_hash) VALUES ($1, $2, 'staff', $3)
-    ON CONFLICT (email) DO NOTHING
-    RETURNING email, role
-  `, [randomUUID(), email, await hashPassword(body.password)]);
-  return user ? reply(201, { user }) : reply(409, { error: "An account already uses that email address." });
+  const passwordHash = await hashPassword(body.password);
+  return transaction(async (client) => {
+    const { rows: [user] } = await client.query(`
+      INSERT INTO aipq.admin_users (id, email, role, password_hash) VALUES ($1, $2, 'staff', $3)
+      ON CONFLICT (email) DO NOTHING RETURNING email, role
+    `, [randomUUID(), email, passwordHash]);
+    if (!user) return reply(409, { error: "An account already uses that email address." });
+    await appendAudit(client, actor, "users", "Staff account created", email);
+    return reply(201, { user });
+  });
+}
+
+export async function changeStaffStatus(body, actor) {
+  const email = normalizeEmail(body.email);
+  requireInput(email && typeof body.active === "boolean", "Choose a staff account and status.");
+  return transaction(async (client) => {
+    const { rows: [user] } = await client.query(`
+      UPDATE aipq.admin_users SET active = $2 WHERE email = $1 AND role = 'staff' AND active <> $2
+      RETURNING id, email, role, active
+    `, [email, body.active]);
+    requireInput(user, "No staff account matches that status change.", 409);
+    if (!user.active) await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
+    await appendAudit(client, actor, "users", user.active ? "Staff reactivated" : "Staff deactivated", email);
+    return reply(200, { email: user.email, role: user.role, active: user.active });
+  });
 }

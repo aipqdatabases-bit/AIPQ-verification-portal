@@ -1,6 +1,6 @@
 # AIPQ administration portal
 
-Standalone Next.js App Router frontend for browsing the AIPQ public verification registers and managing staff accounts. The initial administrator is `aipqdatabases@gmail.com`. After signing in, open **Users & roles** to create staff accounts and set their initial passwords.
+Standalone Next.js App Router frontend for managing the AIPQ public verification registers. The initial administrator is `aipqdatabases@gmail.com`. The administrator manages live records, CSV batches, staff access, and the audit log. Staff can browse the registers and verify records.
 
 ## Run locally
 
@@ -39,6 +39,19 @@ For local fixture workflows, set `ADMIN_DEMO_MODE=true` in `.env.local`, remove 
 
 **Verify a record** calls the public portal's verification endpoint through a same-origin route. Set `VERIFICATION_PORTAL_URL` to the public Next.js portal origin at runtime. If omitted, the proxy uses `NEXT_PUBLIC_VERIFICATION_PORTAL_URL`. The public Next.js portal generates the PDF letter and performs a fresh lookup when it generates the letter.
 
+### Issue and manage live records
+
+1. Open **Programmes** and complete the catalogue entry with ordered subjects, credits, and allowed grades. Migrated entries use programme codes and details from issued certificates. Previously issued transcripts keep their recorded subjects and credits.
+2. Open **Learning centres** and assign the programmes an approved centre can deliver. Then open **Certificates** to issue a certificate and enter grades. The portal generates the certificate and learner references. Use **Download QR code** in the certificate details to link to the public portal's current verification result.
+3. Use **Change status** in a record to confirm a status change and record its reason. Certificate supersession requires the reference of a different, currently valid certificate. Use **Audit log** to review activity, export filtered entries, or verify the hash chain.
+4. Open **Memberships** to add members and membership levels. Programme-based admission records the programme and delivering centre. **Users & roles** shows staff status and last sign-in, and deactivating a staff account ends its sessions.
+
+### Import and export certificates
+
+Use **Bulk import** to download the CSV template, upload or paste it, and validate the rows. Each new row identifies the learner, programme code, approved centre ID, and issue date. Separate supplied grades with `|` in programme subject order. Leave references blank for new issues. Existing references and repeated imported rows are marked as duplicates. Confirm **Commit valid rows** to issue the rows that pass validation again at commit time.
+
+Each batch accepts up to 250 records and a file of up to 350 KB. **Export CSV** downloads records matching the register filters. The backend [workbook importer](../README.md#register-identifiers-and-certificate-imports) remains available for historical workbooks with issued identifiers.
+
 ## Deploy sign-in on Railway
 
 Keep **Admin portal** and `VerificationBackend` in the same Railway project and environment. Set the Admin portal service root to `/admin-portal` and expose port `3001` on a public HTTPS domain under **Settings → Networking → Public Networking**. Keep the backend and PostgreSQL on private networking.
@@ -54,6 +67,4 @@ Configure these server-side variables.
 | `VERIFICATION_PORTAL_URL` | Admin portal | Public verification portal origin used for record verification and PDF downloads |
 | `NEXT_PUBLIC_VERIFICATION_PORTAL_URL` | Admin portal | Public verification portal origin used in the sidebar link |
 
-Deploy the backend first so the pre-deploy migration creates the administrator. Then deploy the Admin portal and open its HTTPS `/login` page. Sign in, create a staff account, and verify that it can sign in and open the live registers. Sessions expire after eight hours and end immediately on sign-out. Remove the retired `ADMIN_ACCESS_TOKEN` and `ADMIN_GATEWAY_TOKEN` variables from the Admin portal service.
-
-The live workspace supports paginated and filtered reads of certificates, learning centres and memberships, certificate transcripts, register totals and a programme list derived from issued certificates. Live counts and lists exclude seeded demo records. The CSV import, fraud queue, audit history, verification traffic chart and role switcher are demo features. The workbook importer remains available through the backend CLI.
+Deploy the backend first so the pre-deploy command applies the database migrations. Deploy the public verification portal to add QR lookups, then deploy the Admin portal. Open the admin HTTPS `/login` page and confirm that the administrator can manage registers, export a filtered list, and run the audit integrity check. Check an existing verification reference and a new QR link through the public portal. Sign in with a staff account to confirm that it can browse and verify records. Sessions expire after eight hours and end immediately on sign-out or account deactivation.

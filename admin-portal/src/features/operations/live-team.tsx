@@ -4,13 +4,33 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { UserRoundPlus } from "lucide-react";
 import { PageHeading } from "@/components/ui";
-import type { AdminUser } from "@/domain/live";
+import type { AdminUser, StaffAccount } from "@/domain/live";
+import { adminMutation } from "@/data/admin-requests";
 
-export function LiveTeam({ users }: { users?: AdminUser[] }) {
+export function LiveTeam({ users }: { users?: StaffAccount[] }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [createdEmail, setCreatedEmail] = useState("");
+  const [changing, setChanging] = useState<StaffAccount>();
+  const [statusError, setStatusError] = useState("");
+  const [statusPending, setStatusPending] = useState(false);
+
+  async function changeStatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!changing || statusPending) return;
+    setStatusPending(true);
+    setStatusError("");
+    try {
+      await adminMutation("users", { email: changing.email, active: !changing.active }, "PATCH");
+      setChanging(undefined);
+      router.refresh();
+    } catch (cause) {
+      setStatusError(cause instanceof Error ? cause.message : "The account status could not be changed.");
+    } finally {
+      setStatusPending(false);
+    }
+  }
 
   async function addUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,12 +74,28 @@ export function LiveTeam({ users }: { users?: AdminUser[] }) {
             <div className="panel-heading"><h2 id="team-accounts">Accounts</h2></div>
             <div className="table-scroll">
               <table>
-                <thead><tr><th scope="col">Email address</th><th scope="col">Role</th></tr></thead>
+                <thead><tr><th scope="col">Email address</th><th scope="col">Role</th><th scope="col">Last sign-in (UTC)</th>
+                  <th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
                 <tbody>{users.map((user) => (
-                  <tr key={user.email}><td>{user.email}</td><td>{user.role === "admin" ? "Administrator" : "Staff"}</td></tr>
+                  <tr key={user.email}><td>{user.email}</td><td>{user.role === "admin" ? "Administrator" : "Staff"}</td>
+                    <td className="nowrap">{user.lastSignIn?.slice(0, 16).replace("T", " ") ?? "—"}</td>
+                    <td>{user.active ? "Active" : "Inactive"}</td>
+                    <td>{user.role === "staff" && <button className="button secondary" type="button" disabled={statusPending}
+                      onClick={() => { setChanging(user); setStatusError(""); }}>{user.active ? "Deactivate" : "Reactivate"}</button>}</td>
+                  </tr>
                 ))}</tbody>
               </table>
             </div>
+            {changing && <form className="modal-body admin-editor-form" method="post" onSubmit={changeStatus}>
+              <p>{changing.active ? "Deactivate" : "Reactivate"} <strong>{changing.email}</strong>?
+                {changing.active && " Any active sessions will end."}
+              </p>
+              {statusError && <p className="form-error" role="alert">{statusError}</p>}
+              <div className="page-actions">
+                <button className="button primary" type="submit" disabled={statusPending}>{changing.active ? "Confirm deactivation" : "Confirm reactivation"}</button>
+                <button className="button secondary" type="button" disabled={statusPending} onClick={() => setChanging(undefined)}>Cancel</button>
+              </div>
+            </form>}
           </section>
           <section className="panel" aria-labelledby="team-add-user">
             <div className="panel-heading"><div>
@@ -82,6 +118,13 @@ export function LiveTeam({ users }: { users?: AdminUser[] }) {
           </section>
         </div>
       ) : <div className="panel empty-state" role="alert"><p>Accounts are temporarily unavailable. Refresh to try again.</p></div>}
+      <section className="panel recent-panel">
+        <div className="panel-heading"><h2>Workspace permissions</h2></div>
+        <dl className="modal-body admin-private-details">
+          <div><dt>Administrator</dt><dd>Manage certificates, programmes, centres, memberships, CSV operations, the audit log, and staff accounts.</dd></div>
+          <div><dt>Staff</dt><dd>Browse the live registers and verify records.</dd></div>
+        </dl>
+      </section>
     </>
   );
 }

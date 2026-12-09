@@ -80,12 +80,19 @@ const lookupOptions: Record<
   },
 };
 
-export function VerificationPortal() {
+export function VerificationPortal({ initialCertificate = "", initialOutcome }: {
+  initialCertificate?: string;
+  initialOutcome?: VerificationResponse;
+}) {
   const [type, setType] = useState<VerificationType>("cert");
-  const [values, setValues] = useState({ cert: "", centre: "", member: "" });
-  const [error, setError] = useState<{ message: string; invalid?: boolean } | null>(null);
+  const [values, setValues] = useState({ cert: initialCertificate, centre: "", member: "" });
+  const [error, setError] = useState<{ message: string; invalid?: boolean } | null>(
+    initialOutcome && "error" in initialOutcome ? { message: initialOutcome.error } : null,
+  );
   const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<VerificationResult | null>(null);
+  const [result, setResult] = useState<VerificationResult | null>(
+    initialOutcome && "result" in initialOutcome ? initialOutcome.result : null,
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);

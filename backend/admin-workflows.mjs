@@ -1,0 +1,378 @@
+import { createHash } from "node:crypto";
+import { appendAudit, dateField, field, InputError, reply, requireInput, transaction } from "./admin-data.mjs";
+import { registerPool } from "./register.mjs";
+
+const codePattern = /^[A-Z0-9]+$/;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+const recordQueries = {
+  certificates: `SELECT reference_number AS reference, learner_name AS name, qualification_code AS programme,
+    centre_id AS centre, delivery_centre AS "centreName", issue_date::text AS date, status,
+    masked_identity_document_number AS "maskedIdentity", overall_result AS "overallResult", transcript_grade_scale AS "gradeScale",
+    xmin::text AS version, (SELECT COALESCE(jsonb_agg(jsonb_build_object('code', subject_code, 'name', subject_name,
+      'grade', grade, 'credits', credits) ORDER BY display_order), '[]')
+      FROM aipq.transcript_subjects WHERE certificate_reference = reference_number) AS subjects
+    FROM aipq.certificates WHERE NOT is_demo AND reference_number = $1`,
+  programmes: `SELECT code AS reference, name, level, subjects, grades, xmin::text AS version FROM aipq.programmes WHERE code = $1`,
+  centres: `SELECT approval_id AS reference, name, location, approval_country_code AS country,
+    registrar_code AS registrar, contact_name AS contact, contact_email AS email,
+    approved_since AS date, approval_valid_through AS "validThrough", delivery_scope AS scope, status,
+    xmin::text AS version FROM aipq.learning_centres WHERE NOT is_demo AND approval_id = $1`,
+  memberships: `SELECT membership_number AS reference, name, contact_email AS email, membership_level AS level,
+    title, designatory_letters AS letters, admission, programme_code AS programme, centre_id AS centre,
+    credential_reference AS credential, member_since AS date, expires_on::text AS expires, payment_status AS payment,
+    status, xmin::text AS version FROM aipq.memberships WHERE NOT is_demo AND membership_number = $1`,
+};
+
+async function record(db, register, reference) {
+  const { rows: [result] } = await db.query(recordQueries[register], [reference]);
+  requireInput(result, "No live record matches that reference.", 404);
+  return result;
+}
+
+async function options(db) {
+  const [programmes, centres, levels] = await Promise.all([
+    db.query("SELECT code AS reference, name, level, subjects, grades FROM aipq.programmes ORDER BY name, code"),
+    db.query(`SELECT approval_id AS reference, name, status, delivery_scope AS scope, registrar_code AS registrar
+      FROM aipq.learning_centres WHERE NOT is_demo ORDER BY name, approval_id`),
+    db.query(`SELECT name, designation FROM aipq.membership_levels
+      UNION ALL SELECT DISTINCT membership_level, NULL FROM aipq.memberships m WHERE NOT is_demo
+        AND NOT EXISTS (SELECT 1 FROM aipq.membership_levels WHERE name = m.membership_level) ORDER BY name`),
+  ]);
+  return { programmes: programmes.rows, centres: centres.rows, levels: levels.rows };
+}
+
+export async function readEditor(url) {
+  const register = url.searchParams.get("register");
+  requireInput(Object.hasOwn(recordQueries, register), "Choose a register.");
+  const reference = field(url.searchParams.get("reference"), "reference", { optional: true, max: 120 });
+  const db = registerPool();
+  const [values, current] = await Promise.all([options(db), reference ? record(db, register, reference) : null]);
+  return reply(200, { ...values, record: current });
+}
+
+// All allocation and administrative register edits share the workbook import lock.
+// Compare numeric suffixes so padded and unpadded existing identifiers both reserve their number.
+const sequenceSources = {
+  certificate: ["certificates", "reference_number"],
+  learner: ["certificates", "learner_reference"],
+  centre: ["learning_centres", "approval_id"],
+  member: ["memberships", "membership_number"],
+};
+
+async function allocate(db, kind, prefix, width = 1) {
+  const [table, column] = sequenceSources[kind];
+  const { rows: [{ next }] } = await db.query(`
+    SELECT (COALESCE(max(substring(${column} FROM length($1) + 1)::numeric), 0) + 1)::text AS next
+    FROM aipq.${table} WHERE starts_with(${column}, $1)
+      AND substring(${column} FROM length($1) + 1) ~ '^[0-9]+$'
+  `, [prefix]);
+  const formatted = next.padStart(width, "0");
+  requireInput(kind !== "centre" || formatted.length === 5, "No centre identifiers remain for this country.", 409);
+  return formatted;
+}
+
+async function programme(db, body, current) {
+  const code = current?.reference ?? field(body.code, "programme code", { pattern: codePattern, max: 32 });
+  const name = field(body.name, "programme name");
+  const level = field(body.level, "qualification level", { max: 120 });
+  requireInput(Array.isArray(body.subjects) && body.subjects.length > 0 && body.subjects.length <= 100, "Enter 1 to 100 subjects.");
+  requireInput(Array.isArray(body.grades) && body.grades.length > 0 && body.grades.length <= 40, "Enter 1 to 40 allowed grades.");
+  const subjects = body.subjects.map((subject) => {
+    const code = field(subject?.code, "subject code", { pattern: /^[A-Z0-9-]+$/, max: 32 });
+    const name = field(subject?.name, "subject name");
+    const credits = subject?.credits;
+    requireInput(Number.isInteger(credits) && credits >= 0 && credits <= 10000, "Enter valid whole-number subject credits.");
+    return { code, name, credits };
+  });
+  const grades = body.grades.map((grade) => field(grade, "grade", { max: 40, pattern: /^[^|,]+$/ }));
+  requireInput(new Set(subjects.map((subject) => subject.code)).size === subjects.length, "Subject codes must be unique.");
+  requireInput(new Set(grades).size === grades.length, "Grades must be unique.");
+  const values = [code, name, level, JSON.stringify(subjects), grades];
+  const result = current
+    ? await db.query(`UPDATE aipq.programmes SET name = $2, level = $3, subjects = $4, grades = $5, updated_at = now()
+        WHERE code = $1`, values)
+    : await db.query(`INSERT INTO aipq.programmes (code, name, level, subjects, grades) VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (code) DO NOTHING`, values);
+  requireInput(result.rowCount, "That programme code already exists.", 409);
+  return code;
+}
+
+async function approvedCentre(db, reference, selected) {
+  const centre = await record(db, "centres", field(reference, "centre reference", { max: 120 }));
+  requireInput(centre.status === "approved", "Choose an approved centre.");
+  requireInput(centre.scope.includes(selected.reference) || centre.scope.includes(selected.name),
+    "The centre must be approved to deliver this programme.");
+  return centre;
+}
+
+function retainedDate(value, label, previous) {
+  return (value == null || value === "" || value === previous) && previous != null ? previous : dateField(value, label);
+}
+
+async function saveCentre(db, body, current) {
+  const name = field(body.name, "centre name");
+  const location = field(body.location, "location");
+  const registrar = field(body.registrar, "registrar code", { optional: true, max: 32, pattern: codePattern });
+  const contact = field(body.contact, "contact name", { optional: true });
+  const email = field(body.email, "contact email", { optional: true, max: 254, pattern: emailPattern });
+  const date = retainedDate(body.date, "approval start date", current?.date);
+  const validThrough = retainedDate(body.validThrough, "approval end date", current?.validThrough);
+  if (isoDatePattern.test(date) && isoDatePattern.test(validThrough)) {
+    requireInput(validThrough >= date, "Approval must end on or after its start date.");
+  }
+  requireInput(Array.isArray(body.scope) && body.scope.length <= 200, "Choose the approved programmes.");
+  const scope = [...new Set(body.scope.map((value) => field(value, "approved programme")))];
+  const newCodes = scope.filter((value) => !current?.scope.includes(value));
+  const { rowCount } = await db.query("SELECT 1 FROM aipq.programmes WHERE code = ANY($1::text[])", [newCodes]);
+  requireInput(rowCount === newCodes.length, "Choose known programmes for the centre.");
+  const values = [name, location, registrar || null, contact || null, email || null, date, validThrough, scope];
+  if (current) {
+    await db.query(`UPDATE aipq.learning_centres SET name=$1, location=$2, registrar_code=$3, contact_name=$4,
+      contact_email=$5, approved_since=$6, approval_valid_through=$7, delivery_scope=$8 WHERE approval_id=$9`, [...values, current.reference]);
+    return current.reference;
+  }
+  const country = field(body.country, "two-letter country code", { pattern: /^[A-Z]{2}$/ });
+  const sequence = await allocate(db, "centre", `AIPQ/CTR/${country}/`, 5);
+  const { rows: [created] } = await db.query(`INSERT INTO aipq.learning_centres
+    (name, location, registrar_code, contact_name, contact_email, approved_since, approval_valid_through, delivery_scope,
+      approval_country_code, approval_sequence, status)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'approved') RETURNING approval_id AS reference`, [...values, country, sequence]);
+  return created.reference;
+}
+
+async function membership(db, body, current) {
+  const name = field(body.name, "member name");
+  const email = field(body.email, "member email", { optional: true, max: 254, pattern: emailPattern });
+  const level = field(body.level, "membership level");
+  const { rows: [tier] } = await db.query("SELECT designation FROM aipq.membership_levels WHERE name = $1", [level]);
+  requireInput(tier || level === current?.level, "Choose a configured membership level.");
+  const title = field(body.title, "membership title", { optional: true });
+  const letters = field(body.letters, "designatory letters", { optional: true, max: 32, pattern: /^[FA][A-Z0-9]+$/ });
+  const date = retainedDate(body.date, "activation date", current?.date);
+  const expires = current && !body.expires ? current.expires : dateField(body.expires, "expiry date");
+  if (expires && isoDatePattern.test(date)) requireInput(expires >= date, "Expiry must fall on or after activation.");
+  const payment = field(body.payment, "payment status", { optional: current?.payment === null, pattern: /^(paid|due|overdue|waived)$/ }) || null;
+  const admission = field(body.admission, "admission route", { optional: current?.admission === null, pattern: /^(programme|experience)$/ }) || null;
+  let programmeCode = null, centreId = null, credential = null;
+  if (admission === "programme") {
+    const selected = await record(db, "programmes", field(body.programme, "programme code", { max: 32 }));
+    centreId = selected.reference === current?.programme && body.centre === current.centre
+      ? current.centre : (await approvedCentre(db, body.centre, selected)).reference;
+    programmeCode = selected.reference;
+    credential = field(body.credential, "credential reference", { optional: true, max: 120 }) || null;
+    if (credential) {
+      const certificate = await record(db, "certificates", credential);
+      requireInput(certificate.programme === programmeCode && (!certificate.centre || certificate.centre === centreId),
+        "The credential must match the selected programme and centre.");
+    }
+  }
+  const values = [name, email || null, level, title, letters, date, expires, payment, admission, programmeCode, centreId, credential];
+  if (current) {
+    await db.query(`UPDATE aipq.memberships SET name=$1, contact_email=$2, membership_level=$3, title=$4,
+      designatory_letters=$5, member_since=$6, expires_on=$7, payment_status=$8, admission=$9, programme_code=$10,
+      centre_id=$11, credential_reference=$12 WHERE membership_number=$13`, [...values, current.reference]);
+    return current.reference;
+  }
+  const designation = letters || tier.designation;
+  const year = date.slice(0, 4);
+  const sequence = await allocate(db, "member", `AIPQ/${designation}/${year}/`, 2);
+  const { rows: [created] } = await db.query(`INSERT INTO aipq.memberships
+    (name, contact_email, membership_level, title, designatory_letters, member_since, expires_on, payment_status, admission,
+      programme_code, centre_id, credential_reference, designation_id, membership_year, membership_sequence, status)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'active') RETURNING membership_number AS reference`,
+  [...values, designation, year, sequence]);
+  return created.reference;
+}
+
+function gradesFor(subjects, allowed, values, { optional = false } = {}) {
+  requireInput(Array.isArray(values) && values.length === subjects.length, "Enter one grade for each transcript subject.");
+  return subjects.map((subject, index) => {
+    const grade = field(values[index], "subject grade", { max: 40, optional });
+    requireInput(!grade || allowed.includes(grade) || grade === subject.grade, `Invalid grade for ${subject.name}.`);
+    return { ...subject, grade };
+  });
+}
+
+function learnerFields(body, previousMask) {
+  const maskedIdentity = field(body.maskedIdentity, "masked document number", { optional: true, max: 64 });
+  const visible = maskedIdentity.replace(/[^A-Za-z0-9]/g, "");
+  requireInput(!maskedIdentity || maskedIdentity === previousMask || (/^[A-Za-z0-9 .•*‑-]*[•*]{2,}[A-Za-z0-9 .•*‑-]*$/.test(maskedIdentity)
+    && visible.length <= 6), "Enter a masked document number with no more than six visible letters or digits.");
+  return {
+    name: field(body.name, "learner name"),
+    date: dateField(body.date, "issue date"),
+    maskedIdentity,
+    overallResult: field(body.overallResult, "overall result", { optional: true, max: 100 }),
+  };
+}
+
+async function prepareIssue(db, body, { imported = false } = {}) {
+  const learner = learnerFields(body);
+  const programme = await record(db, "programmes", field(body.programme, "programme code", { max: 32 }));
+  requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the programme subjects and grading scale first.");
+  const centre = await approvedCentre(db, body.centre, programme);
+  const registrar = field(body.registrar, "registrar code", { optional: true, max: 32, pattern: codePattern }) || "AIPQUSA";
+  if (registrar !== "AIPQUSA") {
+    const { rowCount } = await db.query("SELECT 1 FROM aipq.learning_centres WHERE NOT is_demo AND registrar_code = $1", [registrar]);
+    requireInput(rowCount, "Choose a known registrar.");
+  }
+  const values = imported && !body.grades?.length ? programme.subjects.map(() => "") : body.grades;
+  return { ...learner, programme, centre, registrar, subjects: gradesFor(programme.subjects, programme.grades, values, { optional: imported }) };
+}
+
+async function issue(db, input, issueKey = null) {
+  const { programme, centre, registrar, subjects, date } = input;
+  const year = date.slice(0, 4);
+  const sequence = await allocate(db, "certificate", `AIPQ/${programme.reference}/${year}/`, 4);
+  const learnerSequence = await allocate(db, "learner", `AIPQ/${registrar}/${programme.reference}/${year}/`, 4);
+  const { rows: [{ reference }] } = await db.query(`INSERT INTO aipq.certificates
+    (reference_program_id, reference_year, reference_sequence, learner_registrar_id, learner_program_id, learner_year,
+      learner_sequence, qualification_code, qualification_name, qualification_level, issue_date, learner_name,
+      masked_identity_document_number, overall_result, total_credits, centre_id, delivery_centre, issue_key, transcript_grade_scale, status)
+    VALUES ($1,$2,$3,$4,$1,$2,$5,$1,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'valid')
+    RETURNING reference_number AS reference`, [programme.reference, year, sequence, registrar, learnerSequence, programme.name,
+    programme.level, date, input.name, input.maskedIdentity || null, input.overallResult || null,
+    subjects.reduce((sum, subject) => sum + subject.credits, 0), centre.reference, centre.name, issueKey, programme.grades]);
+  await db.query(`INSERT INTO aipq.transcript_subjects (certificate_reference, display_order, subject_code, subject_name, grade, credits)
+    SELECT $1, position, subject->>'code', subject->>'name', subject->>'grade', (subject->>'credits')::int
+    FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS rows(subject, position)`, [reference, JSON.stringify(subjects)]);
+  return reference;
+}
+
+async function editCertificate(db, body, current) {
+  const learner = learnerFields(body, current.maskedIdentity);
+  requireInput(learner.date.slice(0, 4) === current.date.slice(0, 4), "The issue year is part of the certificate reference.");
+  let centre = { reference: current.centre, name: current.centreName };
+  if (body.centre && body.centre !== current.centre) {
+    centre = await approvedCentre(db, body.centre, await record(db, "programmes", current.programme));
+  }
+  const { rows: [catalogue] } = await db.query("SELECT grades FROM aipq.programmes WHERE code=$1", [current.programme]);
+  const subjects = gradesFor(current.subjects, current.gradeScale ?? catalogue?.grades ?? [], body.grades, { optional: true });
+  await db.query(`UPDATE aipq.certificates SET learner_name=$1, issue_date=$2, masked_identity_document_number=$3,
+    overall_result=$4, centre_id=$5, delivery_centre=$6 WHERE reference_number=$7`, [learner.name, learner.date,
+    learner.maskedIdentity || null, learner.overallResult || null, centre.reference, centre.name, current.reference]);
+  await db.query(`UPDATE aipq.transcript_subjects SET grade = grades.grade
+    FROM unnest($2::text[]) WITH ORDINALITY AS grades(grade, position)
+    WHERE certificate_reference = $1 AND display_order = grades.position`, [current.reference, subjects.map(({ grade }) => grade)]);
+  return current.reference;
+}
+
+async function changeStatus(db, register, current, body, actor) {
+  requireInput(body.confirmed === true, "Confirm the status change.");
+  const reason = field(body.reason, "reason", { max: 500 });
+  const status = body.status;
+  requireInput(status !== current.status, "Choose a new status.");
+  let replacement = null;
+  if (register === "certificates") {
+    requireInput(["valid", "revoked", "superseded"].includes(status), "Choose a certificate status.");
+    if (status === "superseded") {
+      replacement = field(body.replacement, "replacement reference", { max: 120 });
+      const other = await record(db, register, replacement);
+      requireInput(replacement !== current.reference && other.status === "valid", "Choose a different, valid replacement certificate.");
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    await db.query(`UPDATE aipq.certificates SET status=$2, replacement_reference=$3,
+      supersede_reason=CASE WHEN $2='superseded' THEN $4 END, revocation_reason=CASE WHEN $2='revoked' THEN $4 END,
+      revocation_date=CASE WHEN $2='revoked' THEN $5::date END WHERE reference_number=$1`,
+    [current.reference, status, replacement, reason, today]);
+  } else if (register === "centres") {
+    requireInput(["approved", "suspended"].includes(status), "Choose a centre status.");
+    await db.query("UPDATE aipq.learning_centres SET status=$2, suspension_note=CASE WHEN $2='suspended' THEN $3 END WHERE approval_id=$1",
+      [current.reference, status, reason]);
+  } else {
+    requireInput(register === "memberships" && ["active", "inactive"].includes(status), "Choose a membership status.");
+    await db.query("UPDATE aipq.memberships SET status=$2, inactive_note=CASE WHEN $2='inactive' THEN $3 END WHERE membership_number=$1",
+      [current.reference, status, reason]);
+  }
+  await appendAudit(db, actor, register, "Status changed", current.reference, { from: current.status, to: status, reason, replacement });
+}
+
+const save = { centres: saveCentre, programmes: programme, memberships: membership };
+
+export async function writeRegister(body, actor) {
+  const register = body.register;
+  requireInput(Object.hasOwn(recordQueries, register), "Choose a register.");
+  return transaction(async (db) => {
+    if (register === "memberships" && (body.action === "level" || body.action === "level-edit")) {
+      const name = field(body.name, "level name");
+      const designation = field(body.designation, "designation", { pattern: /^[FA][A-Z0-9]+$/, max: 32 });
+      if (body.action === "level-edit") {
+        const previous = field(body.originalLevel, "existing membership level");
+        if (name !== previous) {
+          const { rowCount } = await db.query("SELECT 1 FROM aipq.membership_levels WHERE name = $1", [name]);
+          requireInput(!rowCount, "That membership level already exists.", 409);
+        }
+        const result = await db.query("UPDATE aipq.membership_levels SET name=$2, designation=$3 WHERE name=$1",
+          [previous, name, designation]);
+        requireInput(result.rowCount, "No configured membership level matches that name.", 404);
+        if (name !== previous) await db.query("UPDATE aipq.memberships SET membership_level=$2 WHERE NOT is_demo AND membership_level=$1",
+          [previous, name]);
+        await appendAudit(db, actor, register, "Level edited", name, { previous, designation });
+        return reply(200, { name, designation });
+      }
+      const result = await db.query("INSERT INTO aipq.membership_levels VALUES ($1,$2) ON CONFLICT DO NOTHING", [name, designation]);
+      requireInput(result.rowCount, "That membership level already exists.", 409);
+      await appendAudit(db, actor, register, "Level added", name, { designation });
+      return reply(201, { name, designation });
+    }
+    const editing = body.action === "edit" || body.action === "status";
+    requireInput(editing || body.action === "create", "Choose a valid register action.");
+    const current = editing ? await record(db, register, field(body.reference, "reference", { max: 120 })) : null;
+    if (current) requireInput(current.version === body.version, "This record changed. Reload it before saving.", 409);
+    if (body.action === "status") {
+      await changeStatus(db, register, current, body, actor);
+      return reply(200, { reference: current.reference });
+    }
+    let reference;
+    if (register === "certificates") {
+      reference = current ? await editCertificate(db, body, current) : await issue(db, await prepareIssue(db, body));
+    } else {
+      reference = await save[register](db, body, current);
+    }
+    await appendAudit(db, actor, register, current ? "Record edited" : "Record created", reference);
+    return reply(current ? 200 : 201, { reference });
+  }, { serialize: true });
+}
+
+export async function importCertificates(body, actor) {
+  requireInput(Array.isArray(body.rows) && body.rows.length > 0 && body.rows.length <= 250, "Use a CSV with 1 to 250 data rows.");
+  requireInput(body.action === "preview" || body.action === "commit", "Preview or commit a CSV batch.");
+  const commit = body.action === "commit";
+  requireInput(!commit || body.confirmed === true, "Confirm the import.");
+  return transaction(async (db) => {
+    const results = [];
+    const seen = new Set();
+    for (const [index, row] of body.rows.entries()) {
+      const result = { row: index + 2 };
+      try {
+        requireInput(!row?.invalidColumns, "The row has a different number of columns from the header.");
+        const reference = field(row?.reference, "reference", { optional: true, max: 120 });
+        if (reference) {
+          const { rowCount } = await db.query("SELECT 1 FROM aipq.certificates WHERE reference_number=$1", [reference]);
+          if (rowCount) {
+            results.push({ ...result, reference, status: "duplicate" });
+            continue;
+          }
+          requireInput(false, "Leave the reference blank to issue a new certificate.");
+        }
+        const input = await prepareIssue(db, row, { imported: true });
+        const fingerprint = createHash("sha256").update(JSON.stringify([input.name.toLowerCase(), input.date,
+          input.programme.reference, input.centre.reference, input.registrar, input.subjects.map(({ grade }) => grade)])).digest("hex");
+        const { rowCount } = await db.query("SELECT 1 FROM aipq.certificates WHERE issue_key=$1", [fingerprint]);
+        if (rowCount || seen.has(fingerprint)) {
+          results.push({ ...result, status: "duplicate" });
+          continue;
+        }
+        seen.add(fingerprint);
+        const created = commit ? await issue(db, input, fingerprint) : undefined;
+        if (created) await appendAudit(db, actor, "certificates", "Certificate imported", created);
+        results.push({ ...result, reference: created, status: commit ? "imported" : "ready" });
+      } catch (error) {
+        if (!(error instanceof InputError)) throw error;
+        results.push({ ...result, status: "error", error: error.message });
+      }
+    }
+    return reply(200, { results });
+  }, { serialize: commit, preview: !commit });
+}

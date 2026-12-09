@@ -49,13 +49,13 @@ export function adminError(status: number, error: string) {
   return Response.json({ error }, { status, headers: privateHeaders });
 }
 
-export async function readCredentials(request: Request) {
+export async function readCredentials(request: Request, limit = 4096) {
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
     return { error: adminError(415, "Use a JSON request.") };
   }
   const reader = request.body?.getReader();
   if (!reader) return { error: adminError(400, "Enter a valid request.") };
-  const buffer = new Uint8Array(4096);
+  const buffer = new Uint8Array(limit);
   let size = 0;
   try {
     while (true) {

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import readWorkbook from "read-excel-file/node";
 import { certificateFormat } from "../identifiers.mjs";
+import { appendAudit } from "../admin-data.mjs";
 import "../env.mjs";
 
 const summaryHeaders = ["#", "Certificate Number", "Student Name", "Certificate Name",
@@ -129,6 +130,8 @@ async function importCertificates(certificates, replaceDemo) {
 
       if (rows.length) {
         inserted += 1;
+        await client.query(`INSERT INTO aipq.programmes (code, name) VALUES ($1, $2) ON CONFLICT (code) DO NOTHING`,
+          [program, qualification]);
         for (const [index, subject] of subjects.entries()) {
           await client.query(`INSERT INTO aipq.transcript_subjects (
             certificate_reference, display_order, subject_name, grade
@@ -145,6 +148,11 @@ async function importCertificates(certificates, replaceDemo) {
       if (!isDeepStrictEqual(stored, { qualification, program, issued, name, result, isDemo: false, subjects })) {
         throw new Error(`Stored certificate ${reference} conflicts with the workbook. The import was rolled back.`);
       }
+    }
+    if (inserted || removed) {
+      await appendAudit(client, "Workbook importer", "certificates", "Workbook imported", "Certificate register", {
+        inserted, demoRemoved: Boolean(removed),
+      });
     }
     await client.query("COMMIT");
     return { removed, inserted };

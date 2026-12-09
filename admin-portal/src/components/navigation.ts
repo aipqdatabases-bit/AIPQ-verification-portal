@@ -1,5 +1,5 @@
 import {
-  Award, BookOpen, Building2, ClipboardList, FileUp, LayoutDashboard, ShieldAlert, ShieldCheck, Users, UserRoundCog,
+  Award, BookOpen, Building2, ClipboardList, FileUp, LayoutDashboard, Shield, ShieldAlert, ShieldCheck, Users, UserRoundCog,
 } from "lucide-react";
 import type { Section } from "@/domain/admin";
 
@@ -14,9 +14,10 @@ export const navigation = {
   "bulk-import": { title: "Bulk import", icon: FileUp },
   audit: { title: "Audit log", icon: ClipboardList },
   team: { title: "Users & roles", icon: UserRoundCog },
+  system: { title: "System & security", icon: Shield },
 };
 
 export const navigationGroups: { label: string; sections: Section[] }[] = [
   { label: "REGISTERS", sections: ["certificates", "centres", "memberships", "programmes"] },
-  { label: "OPERATIONS", sections: ["reports", "bulk-import", "audit", "team"] },
+  { label: "OPERATIONS", sections: ["reports", "bulk-import", "audit", "team", "system"] },
 ];

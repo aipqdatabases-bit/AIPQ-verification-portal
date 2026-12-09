@@ -2,17 +2,19 @@ import { createServer } from "node:http";
 import "./env.mjs";
 import { closeRegisterPool } from "./register.mjs";
 import { verify } from "./verification.mjs";
-import { authorizeAdmin, readAdminRoute } from "./admin-register.mjs";
-import { createStaff, listUsers, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
+import { authorizeAdmin, dashboardDetails, readAdminRoute } from "./admin-register.mjs";
+import { changeStaffStatus, createStaff, listUsers, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
+import { InputError, readAudit } from "./admin-data.mjs";
+import { importCertificates, readEditor, writeRegister } from "./admin-workflows.mjs";
 
 const maxBodyBytes = 4_096;
 
-async function readBody(request) {
+async function readBody(request, limit = maxBodyBytes) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > maxBodyBytes) return undefined;
+    if (bytes > limit) return undefined;
     chunks.push(chunk);
   }
 
@@ -29,14 +31,17 @@ function send(response, status, body, headers) {
     "Content-Type": "application/json; charset=utf-8",
     ...headers,
   });
-  response.end(JSON.stringify(body));
+  response.end(typeof body === "string" ? body : JSON.stringify(body));
 }
+
+const adminOnly = { audit: ["GET"], dashboard: ["GET"], users: ["GET", "POST", "PATCH"], manage: ["GET", "POST"], import: ["POST"] };
 
 async function handleAdmin(request) {
   const url = new URL(request.url, "http://localhost");
-  const sessionRoute = url.pathname === "/api/admin/session";
-  const usersRoute = url.pathname === "/api/admin/users";
-  const allowed = sessionRoute ? ["GET", "POST", "DELETE"] : usersRoute ? ["GET", "POST"] : ["GET"];
+  const resource = url.pathname.slice("/api/admin/".length);
+  const sessionRoute = resource === "session";
+  const privileged = Object.hasOwn(adminOnly, resource);
+  const allowed = sessionRoute ? ["GET", "POST", "DELETE"] : privileged ? adminOnly[resource] : ["GET"];
   const method = request.method;
   if (!allowed.includes(method)) {
     return { status: 405, body: { error: "Method not allowed." }, headers: { Allow: allowed.join(", ") } };
@@ -44,18 +49,24 @@ async function handleAdmin(request) {
 
   const token = request.headers["x-aipq-admin-session"];
   if (sessionRoute && method === "DELETE") return signOut(token);
+  let user;
   if (!(sessionRoute && method === "POST")) {
-    const user = await sessionUser(token);
+    user = await sessionUser(token);
     if (!user) return { status: 401, body: { error: "Sign in to continue." } };
     if (sessionRoute) return { status: 200, body: { user } };
-    if (!usersRoute) return readAdminRoute(url);
+    if (!privileged) return readAdminRoute(url, user);
     if (user.role !== "admin") return { status: 403, body: { error: "Administrator access is required." } };
-    if (method === "GET") return listUsers();
+    if (method === "GET") {
+      if (resource === "users") return listUsers();
+      if (resource === "audit") return readAudit(url);
+      if (resource === "dashboard") return dashboardDetails();
+      return readEditor(url);
+    }
   }
 
   let body;
   try {
-    body = await readBody(request);
+    body = await readBody(request, resource === "import" ? 500_000 : resource === "manage" ? 100_000 : maxBodyBytes);
   } catch {
     return { status: 400, body: { error: "Enter a valid request." } };
   }
@@ -63,7 +74,10 @@ async function handleAdmin(request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { status: 400, body: { error: "Enter a valid request." } };
   }
-  return sessionRoute ? signIn(body) : createStaff(body);
+  if (sessionRoute) return signIn(body);
+  if (resource === "manage") return writeRegister(body, user.email);
+  if (resource === "import") return importCertificates(body, user.email);
+  return method === "PATCH" ? changeStaffStatus(body, user.email) : createStaff(body, user.email);
 }
 
 const server = createServer({ requestTimeout: 15_000 }, async (request, response) => {
@@ -72,7 +86,11 @@ const server = createServer({ requestTimeout: 15_000 }, async (request, response
     try {
       const result = await handleAdmin(request);
       if (!response.destroyed) return send(response, result.status, result.body, result.headers);
-    } catch {
+    } catch (error) {
+      if (error instanceof InputError) {
+        if (!response.destroyed) return send(response, error.status, { error: error.message });
+        return;
+      }
       console.error("Admin backend request failed.");
       if (!response.destroyed) return send(response, 503, { error: "Administration is temporarily unavailable." });
     }

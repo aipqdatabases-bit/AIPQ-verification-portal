@@ -5,10 +5,10 @@ import { redirect } from "next/navigation";
 import type { AdminUser, LiveRegister } from "@/domain/live";
 import { adminConfig, sessionToken, type AdminConfig } from "./admin-access";
 
-type Resource = LiveRegister | "overview" | "search" | "session" | "users";
+export type Resource = LiveRegister | "overview" | "search" | "session" | "users" | "manage" | "import" | "audit" | "dashboard";
 
 export async function callAdminBackend(config: AdminConfig, resource: Resource, options: {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   token?: string;
   body?: string;
   params?: URLSearchParams;
@@ -26,7 +26,7 @@ export async function callAdminBackend(config: AdminConfig, resource: Resource, 
       headers,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(resource === "import" ? 60_000 : 10_000),
     });
     if (response.status !== 404 || resource !== "session") return response;
     await response.body?.cancel();

@@ -1,6 +1,7 @@
 import type { AdminRecord, Register } from "./admin";
 
 export type AdminUser = { email: string; role: "admin" | "staff" };
+export type StaffAccount = AdminUser & { active: boolean; lastSignIn: string | null };
 export type LiveRegister = Exclude<Register, "reports">;
 export type VerificationType = "cert" | "centre" | "member";
 
@@ -45,6 +46,53 @@ export type RegisterRow = { reference: string; name: string; summary: string | n
 export type RegisterResults = { records: RegisterRow[]; total: number; page: number; limit: number };
 export type SearchResult = RegisterRow & { register: LiveRegister };
 export type OverviewResult = { totals: Record<Exclude<LiveRegister, "programmes">, Record<string, number>> };
+export type DashboardDetails = {
+  issuedThisWeek: number;
+  renewalsDue: number;
+  outstandingPayments: number;
+  programmes: { code: string; total: number }[];
+};
+
+export type CatalogueSubject = { code: string | null; name: string; credits: number | null; grade?: string };
+export type ProgrammeOption = { reference: string; name: string; level: string | null; subjects: CatalogueSubject[]; grades: string[] };
+export type CentreOption = { reference: string; name: string; status: string; scope: string[]; registrar: string | null };
+export type LevelOption = { name: string; designation: string | null };
+export type EditorRecord = {
+  reference: string;
+  version: string;
+  name: string;
+  date?: string;
+  status?: string;
+  programme?: string | null;
+  centre?: string | null;
+  centreName?: string | null;
+  maskedIdentity?: string | null;
+  overallResult?: string | null;
+  gradeScale?: string[] | null;
+  subjects?: CatalogueSubject[];
+  grades?: string[];
+  level?: string | null;
+  location?: string;
+  country?: string | null;
+  registrar?: string | null;
+  validThrough?: string;
+  scope?: string[];
+  contact?: string | null;
+  email?: string | null;
+  admission?: string | null;
+  payment?: string | null;
+  title?: string;
+  letters?: string;
+  credential?: string | null;
+  expires?: string | null;
+};
+export type EditorData = { record: EditorRecord | null; programmes: ProgrammeOption[]; centres: CentreOption[]; levels: LevelOption[] };
+export type AuditEntry = {
+  sequence: string;
+  hash: string;
+  event: { actor: string; register: string; action: string; target: string; at: string; detail: Record<string, unknown> };
+};
+export type AuditResults = { entries: AuditEntry[]; hasMore: boolean };
 
 export function isLiveRegister(section: string): section is LiveRegister {
   return section === "programmes" || Object.values(verificationTypes).some((register) => register === section);

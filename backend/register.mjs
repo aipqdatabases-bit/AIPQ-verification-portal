@@ -40,7 +40,7 @@ export async function findRecord(type, id, value, { liveOnly = false } = {}) {
           'learnerRef', certificate.learner_reference,
           'name', certificate.learner_name,
           'passport', certificate.masked_identity_document_number,
-          'centre', certificate.delivery_centre,
+          'centre', COALESCE(centre.name, certificate.delivery_centre),
           'supersededBy', certificate.replacement_reference,
           'supersedeReason', certificate.supersede_reason,
           'revokedOn', to_char(certificate.revocation_date, 'YYYY-MM-DD'),
@@ -57,6 +57,7 @@ export async function findRecord(type, id, value, { liveOnly = false } = {}) {
           ), '[]'::jsonb)
         )) AS record
         FROM aipq.certificates AS certificate
+        LEFT JOIN aipq.learning_centres AS centre ON centre.approval_id = certificate.centre_id AND NOT centre.is_demo
         WHERE certificate.reference_number = $1 AND (NOT $2 OR NOT certificate.is_demo)`,
         [id, liveOnly],
       );

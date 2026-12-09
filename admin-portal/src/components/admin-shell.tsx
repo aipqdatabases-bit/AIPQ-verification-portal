@@ -125,7 +125,7 @@ export function AdminShell({ children, workspace: access }: {
           {navLink("verify")}
           {navigationGroups.map(({ label, sections }) => {
             const visible = sections.filter((section) =>
-              live ? isLiveRegister(section) || (section === "team" && access.user.role === "admin")
+              live ? isLiveRegister(section) || (access.user.role === "admin" && ["team", "audit", "bulk-import", "system"].includes(section))
                 : canView(workspace.role, section));
             return visible.length > 0 && (
               <div className="nav-group" key={label}>
@@ -173,7 +173,7 @@ export function AdminShell({ children, workspace: access }: {
             : <div className="panel empty-state"><h1>Access restricted</h1><p>This section is unavailable for your demo role.</p><Link href="/" className="button secondary">Back to overview</Link></div>}
         </main>
         <footer className="workspace-footer">
-          <CircleHelp size={15} /> {mode === "demo" ? "Changes are saved in this browser using demo data." : "Live registers are read-only."}
+          <CircleHelp size={15} /> {live ? (access.user.role === "admin" ? "Changes are saved to the live verification registers." : "Live registers are read-only.") : "Changes are saved in this browser using demo data."}
         </footer>
       </div>
       {dialog === "search" && (
