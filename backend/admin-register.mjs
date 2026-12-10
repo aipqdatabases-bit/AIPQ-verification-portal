@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { validSecret } from "./admin-accounts.mjs";
 import { findRecord, registerPool } from "./register.mjs";
 import { csvReply, reply } from "./admin-data.mjs";
+import { findProgramme } from "./programmes.mjs";
 
 // All SQL identifiers below are fixed application constants. Search and record IDs are parameters.
 const registers = new Map(Object.entries({
@@ -23,11 +24,11 @@ const registers = new Map(Object.entries({
 }));
 
 const catalogue = `SELECT p.code AS reference, p.name, p.level AS summary,
-    (SELECT max(issue_date) FROM aipq.certificates WHERE qualification_code = p.code AND NOT is_demo) AS date
-  FROM aipq.programmes p
+    (SELECT max(issue_date) FROM aipq.certificates WHERE qualification_code = p.code AND NOT is_demo AND deleted_at IS NULL) AS date
+  FROM aipq.programmes p WHERE p.deleted_at IS NULL
   UNION ALL SELECT * FROM (
     SELECT DISTINCT ON (qualification_code) qualification_code, qualification_name, qualification_level, issue_date
-    FROM aipq.certificates c WHERE NOT is_demo AND NOT EXISTS (SELECT 1 FROM aipq.programmes WHERE code = c.qualification_code)
+    FROM aipq.certificates c WHERE NOT is_demo AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM aipq.programmes WHERE code = c.qualification_code)
     ORDER BY qualification_code, issue_date DESC, reference_number
   ) AS imported`;
 
@@ -42,7 +43,7 @@ async function readOverview() {
   const pool = registerPool();
   const totals = await Promise.all([...registers].map(async ([key, { table }]) => {
     const { rows } = await pool.query(`SELECT status, count(*)::integer AS count
-      FROM aipq.${table} WHERE NOT is_demo GROUP BY status`);
+      FROM aipq.${table} WHERE NOT is_demo AND deleted_at IS NULL GROUP BY status`);
     return [key, Object.fromEntries(rows.map(({ status, count }) => [status, count]))];
   }));
   return Object.fromEntries(totals);
@@ -66,7 +67,7 @@ async function readPage(key, q, status, page, limit, filters = {}, { exporting =
     reference: "reference", name: "name", summary: "summary", date: "date", order: "reference",
   };
   const statusColumn = register ? "status" : "NULL::text";
-  const conditions = [register ? "NOT is_demo AND ($2 = '' OR status = $2)" : "$2 = ''"];
+  const conditions = [register ? "NOT is_demo AND deleted_at IS NULL AND ($2 = '' OR status = $2)" : "$2 = ''"];
   const values = [q, status];
   const filterColumns = key === "certificates" ? {
     programme: "qualification_code", level: "qualification_level", centre: "COALESCE(centre_id, delivery_centre)",
@@ -106,7 +107,7 @@ async function readPage(key, q, status, page, limit, filters = {}, { exporting =
     return csvReply(key, columns[key], rows);
   }
   const certificateFields = key === "certificates" ? `, learner_reference AS "learnerReference",
-    delivery_centre AS "centreName", learner_registrar_id AS registrar
+    qualification_level AS "qualificationLevel", delivery_centre AS "centreName", learner_registrar_id AS registrar
     ${includeLearnerDetails ? ', date_of_birth::text AS "dateOfBirth", COALESCE(passport_number, masked_identity_document_number) AS passport' : ""}` : "";
   const { rows } = await db.query(`
     WITH matches AS (
@@ -164,6 +165,10 @@ export async function readAdminRoute(url, actor) {
     const result = await findRecord(type, reference, reference, { liveOnly: true });
     return result.record ? reply(200, { record: result }) : reply(404, { error: "Record not found." });
   }
+  if (reference && key === "programmes") {
+    const record = await findProgramme(registerPool(), reference);
+    return record ? reply(200, { record }) : reply(404, { error: "Record not found." });
+  }
   return reply(200, await readPage(key, q, status, page, limit, filters, { includeLearnerDetails: actor.role === "admin" }));
 }
 
@@ -194,7 +199,7 @@ export async function dashboardDetails(url) {
           count(c.reference_number)::int AS count
         FROM series s
         LEFT JOIN aipq.certificates c
-          ON NOT c.is_demo
+          ON NOT c.is_demo AND c.deleted_at IS NULL
           AND c.issue_date >= s.month_start
           AND c.issue_date < (s.month_start + interval '1 month')::date
         GROUP BY s.month_start
@@ -207,7 +212,7 @@ export async function dashboardDetails(url) {
           to_char(date_trunc('month', issue_date), 'FMMon YYYY') AS "fullLabel",
           count(*)::int AS count
         FROM aipq.certificates
-        WHERE NOT is_demo
+        WHERE NOT is_demo AND deleted_at IS NULL
         GROUP BY date_trunc('month', issue_date)
         ORDER BY date_trunc('month', issue_date)
       `);
@@ -227,23 +232,23 @@ export async function dashboardDetails(url) {
           )::int AS "previousCount"
         FROM aipq.certificates c
         CROSS JOIN bounds
-        WHERE NOT c.is_demo
+        WHERE NOT c.is_demo AND c.deleted_at IS NULL
       `, [months])
     : Promise.resolve({ rows: [] });
 
   const [metrics, programmeCounts, trend, comparison, activity] = await Promise.all([
     db.query(`SELECT
-      (SELECT count(*)::int FROM aipq.certificates WHERE NOT is_demo AND ${issuedThisWeek}) AS "issuedThisWeek",
-      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND ${upcomingRenewals}) AS "renewalsDue",
-      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND ${overdueApprovals}) AS "overdueApprovals",
-      (SELECT count(*)::int FROM aipq.memberships WHERE NOT is_demo AND ${outstandingPayments}) AS "outstandingPayments",
-      (SELECT count(*)::int FROM aipq.certificates WHERE NOT is_demo) AS "totalCertificates",
-      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND status = 'approved') AS "activeCentres",
-      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND status = 'suspended') AS "suspendedCentres"`),
+      (SELECT count(*)::int FROM aipq.certificates WHERE NOT is_demo AND deleted_at IS NULL AND ${issuedThisWeek}) AS "issuedThisWeek",
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND deleted_at IS NULL AND ${upcomingRenewals}) AS "renewalsDue",
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND deleted_at IS NULL AND ${overdueApprovals}) AS "overdueApprovals",
+      (SELECT count(*)::int FROM aipq.memberships WHERE NOT is_demo AND deleted_at IS NULL AND ${outstandingPayments}) AS "outstandingPayments",
+      (SELECT count(*)::int FROM aipq.certificates WHERE NOT is_demo AND deleted_at IS NULL) AS "totalCertificates",
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND deleted_at IS NULL AND status = 'approved') AS "activeCentres",
+      (SELECT count(*)::int FROM aipq.learning_centres WHERE NOT is_demo AND deleted_at IS NULL AND status = 'suspended') AS "suspendedCentres"`),
     db.query(`SELECT c.qualification_code AS code, COALESCE(p.name, max(c.qualification_name)) AS name, count(*)::int AS total
       FROM aipq.certificates c
       LEFT JOIN aipq.programmes p ON p.code = c.qualification_code
-      WHERE NOT c.is_demo
+      WHERE NOT c.is_demo AND c.deleted_at IS NULL
       GROUP BY c.qualification_code, p.name ORDER BY total DESC, code`),
     trendQuery,
     comparisonQuery,

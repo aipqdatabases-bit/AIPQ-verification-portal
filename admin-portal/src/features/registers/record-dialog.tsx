@@ -8,11 +8,14 @@ import { registers } from "@/domain/registers";
 import { Modal } from "@/components/ui";
 import { RecordDetails } from "./record-details";
 
-export function RecordDialog({ register, record, editable, close, saved }: {
+export function RecordDialog({ register, record, editable, close, saved, onEdit, initialEditing, onCancelEdit }: {
   register: Register; record?: AdminRecord; editable: boolean; close: () => void; saved: () => void;
+  onEdit?: () => void;
+  initialEditing?: boolean;
+  onCancelEdit?: () => void;
 }) {
   const definition = registers[register];
-  const [editing, setEditing] = useState(!record);
+  const [editing, setEditing] = useState(!record || Boolean(initialEditing));
   const [status, setStatus] = useState(record?.status ?? definition.statuses[0]);
   const [subjects, setSubjects] = useState(record?.subjects ?? []);
   const [error, setError] = useState("");
@@ -50,6 +53,10 @@ export function RecordDialog({ register, record, editable, close, saved }: {
   }
 
   function cancelEdit() {
+    if (onCancelEdit) {
+      onCancelEdit();
+      return;
+    }
     if (!record) {
       close();
       return;
@@ -107,7 +114,7 @@ export function RecordDialog({ register, record, editable, close, saved }: {
       ) : record && (
         <>
           <RecordDetails register={register} record={record} showIdentity={editable} />
-          <div className="modal-footer"><button type="button" onClick={close} className="button secondary">Close</button>{editable && <button type="button" className="button primary" onClick={() => setEditing(true)}><Pencil size={16} /> Edit record</button>}</div>
+          <div className="modal-footer"><button type="button" onClick={close} className="button secondary">Close</button>{editable && <button type="button" className="button primary" onClick={onEdit ?? (() => setEditing(true))}><Pencil size={16} /> Edit record</button>}</div>
         </>
       )}
     </Modal>

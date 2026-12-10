@@ -5,7 +5,9 @@ import { registers } from "@/domain/registers";
 
 export function RecordDetails({ register, record, showIdentity = true }: { register: Register; record: AdminRecord; showIdentity?: boolean }) {
   const definition = registers[register];
+  const catalogue = register === "programmes" && record.subjects.length > 0;
   const fields = definition.fields.filter((field) => (!field.status || field.status === record.status) && record.details[field.key]
+    && (!catalogue || field.key !== "subjectCatalogue")
     && (showIdentity || (field.key !== "dateOfBirth" && field.key !== "passport")));
 
   return (
@@ -21,9 +23,9 @@ export function RecordDetails({ register, record, showIdentity = true }: { regis
         ))}
       </dl>
       {record.subjects.length > 0 && (
-        <div className="subject-editor"><h3>Transcript subjects</h3><div className="table-scroll"><table>
-          <thead><tr><th>Subject</th><th>Code</th><th>Grade</th><th>Credits</th></tr></thead>
-          <tbody>{record.subjects.map((subject) => <tr key={subject.key}><td>{subject.name}</td><td>{subject.code || "—"}</td><td>{subject.grade}</td><td>{subject.credits || "—"}</td></tr>)}</tbody>
+        <div className="subject-editor"><h3>{catalogue ? "Subjects" : "Transcript subjects"}</h3><div className="table-scroll"><table>
+          <thead><tr><th>Subject</th><th>Code</th>{!catalogue && <th>Grade</th>}<th>Credits</th></tr></thead>
+          <tbody>{record.subjects.map((subject) => <tr key={subject.key}><td>{subject.name}</td><td>{subject.code || "—"}</td>{!catalogue && <td>{subject.grade}</td>}<td>{subject.credits || "—"}</td></tr>)}</tbody>
         </table></div></div>
       )}
     </div>

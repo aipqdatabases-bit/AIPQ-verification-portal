@@ -51,6 +51,7 @@ export type CertificateRegisterFields = {
 };
 export type RegisterRow = CertificateRegisterFields & {
   reference: string; name: string; summary: string | null; date: string; status: string | null;
+  qualificationLevel?: string | null;
 };
 export type RegisterResults = { records: RegisterRow[]; total: number; page: number; limit: number };
 export type SearchResult = RegisterRow & { register: LiveRegister };
@@ -89,6 +90,7 @@ export type EditorRecord = CertificateRegisterFields & {
   date?: string;
   status?: string;
   programme?: string | null;
+  programmeName?: string | null;
   centre?: string | null;
   maskedIdentity?: string | null;
   overallResult?: string | null;

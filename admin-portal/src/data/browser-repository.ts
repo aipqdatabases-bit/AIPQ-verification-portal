@@ -1,6 +1,6 @@
 import type { AdminRecord, AdminRepository, Workspace } from "@/domain/admin";
 import { canEdit, canView, registers, staff, statusTone, validateRecord } from "@/domain/registers";
-import { demoWorkspace } from "./fixtures";
+import { defaultMembershipLevels, demoWorkspace } from "./fixtures";
 
 const storageKey = "aipq-admin-demo-v1";
 const changedEvent = "aipq-admin-workspace-change";
@@ -56,6 +56,18 @@ export const adminRepository: AdminRepository = {
     const actor = staff.find((account) => account.role === current.role)!.name;
     const baseEvent = { id: crypto.randomUUID(), actor, at: new Date().toISOString() };
 
+    if (action.type === "add-membership-level") {
+      if (!canEdit(current.role, "memberships")) throw new Error("Your demo role cannot add membership levels.");
+      const { name, designation } = action.level;
+      if (!name || !/^[FA][A-Z0-9]+$/.test(designation)) throw new Error("Enter a level name and a designation beginning in F or A.");
+      const existing = current.membershipLevels ?? [];
+      if ([...defaultMembershipLevels, ...existing].some((level) => level.name === name)) throw new Error("That membership level already exists.");
+      persist({ ...current, membershipLevels: [...existing, action.level], activity: [{
+        ...baseEvent, action: "Membership level added", description: name, reference: designation, tone: "blue",
+      }, ...current.activity] });
+      return;
+    }
+
     if (action.type === "import") {
       if (!canView(current.role, "bulk-import")) throw new Error("Your demo role cannot import certificates.");
       const certificates = [...current.records.certificates];
@@ -71,6 +83,21 @@ export const adminRepository: AdminRepository = {
           ...baseEvent, action: "Certificates imported", reference: `${action.inputs.length} records`,
           description: "Certificates added from a CSV file.", tone: "blue",
         }, ...current.activity],
+      });
+      return;
+    }
+
+    if (action.type === "delete") {
+      const { register, id, confirmation } = action;
+      if (!canEdit(current.role, register)) throw new Error("Your demo role cannot delete records from this register.");
+      if (confirmation.trim() !== "confirm") throw new Error("Type confirm to delete this record.");
+      const record = current.records[register].find((item) => item.id === id);
+      if (!record) throw new Error("This record is no longer available.");
+      persist({
+        ...current,
+        records: { ...current.records, [register]: current.records[register].filter((item) => item.id !== id) },
+        activity: [{ ...baseEvent, reference: record.reference, action: `${registers[register].singular} deleted`,
+          description: record.name, tone: "red" }, ...current.activity],
       });
       return;
     }

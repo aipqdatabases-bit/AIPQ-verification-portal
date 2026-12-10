@@ -39,11 +39,14 @@ export type Workspace = {
   records: Record<Register, AdminRecord[]>;
   activity: AuditEntry[];
   role: Role;
+  membershipLevels?: { name: string; designation: string }[];
 };
 
 export type WorkspaceAction =
   | { type: "switch-role"; role: Role }
+  | { type: "add-membership-level"; level: { name: string; designation: string } }
   | { type: "save"; register: Register; input: RecordInput; id?: string }
+  | { type: "delete"; register: Exclude<Register, "reports">; id: string; confirmation: string }
   | { type: "import"; inputs: RecordInput[] };
 
 export interface AdminRepository {

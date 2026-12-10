@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cloneElement, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Check, Info, Plus } from "lucide-react";
 import { Modal } from "@/components/ui";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { adminMutation } from "@/data/admin-requests";
-import type { EditorData } from "@/domain/live";
+import type { EditorData, EditorRecord } from "@/domain/live";
 
 export type CertificateIssueOptions = Pick<EditorData, "programmes" | "centres">;
 export type CertificateIssueInput = {
@@ -17,6 +19,8 @@ export type CertificateIssueInput = {
   registrar: string;
   date: string;
   grades: string[];
+  maskedIdentity?: string;
+  overallResult?: string;
 };
 
 function RequiredMark() {
@@ -37,20 +41,31 @@ function IssueField({ label, required, children, hint }: {
   </div>;
 }
 
-export function IssueCertificateDialog({ options, close, issue, local = false }: {
+export function IssueCertificateDialog({ options, close, issue, current, local = false }: {
+  current?: EditorRecord;
   options: CertificateIssueOptions | null;
   close: () => void;
   issue: (input: CertificateIssueInput) => Promise<void>;
   local?: boolean;
 }) {
-  const [programme, setProgramme] = useState("");
+  const [programme, setProgramme] = useState(current?.programme ?? "");
+  const recordedCentre = current?.centre || current?.centreName || "";
+  const [centre, setCentre] = useState(recordedCentre);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
-  const canIssue = options?.programmes.some((item) => item.level && item.subjects.length && item.grades.length);
   const selected = options?.programmes.find((item) => item.reference === programme);
-  const eligibleCentres = selected ? options?.centres.filter((centre) => centre.status === "approved"
-    && (centre.scope.includes(selected.reference) || centre.scope.includes(selected.name))) : [];
+  const configured = Boolean(selected?.level && selected.subjects.length && selected.grades.length);
+  const eligibleCentres = options?.centres.filter((centre) => selected && centre.status === "approved"
+    && (centre.scope.includes(selected.reference) || centre.scope.includes(selected.name))) ?? [];
+  const centreOptions = eligibleCentres.map(({ reference, name }) => ({ value: reference, label: name }));
+  if (recordedCentre && !centreOptions.some(({ value }) => value === recordedCentre)) {
+    centreOptions.unshift({ value: recordedCentre, label: current?.centreName || recordedCentre });
+  }
+  const canIssue = current ? true : configured && eligibleCentres.some(({ reference }) => reference === centre);
+  const subjects = current ? current.subjects ?? [] : configured ? selected?.subjects ?? [] : [];
+  const grades = current?.gradeScale ?? selected?.grades ?? [];
+  const programmeUrl = local || !selected ? "/programmes" : `/programmes?${new URLSearchParams({ record: selected.reference, edit: "1" })}`;
   const registrarCodes = new Set(options?.centres.flatMap(({ registrar }) => registrar && registrar !== "AIPQUSA" ? [registrar] : []));
   const [today] = useState(() => {
     const now = new Date();
@@ -61,9 +76,15 @@ export function IssueCertificateDialog({ options, close, issue, local = false }:
     if (!submitting.current) close();
   }
 
+  function changeProgramme(reference: string) {
+    if (reference === programme) return;
+    setProgramme(reference);
+    setCentre("");
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || !options) return;
+    if (submitting.current || !canIssue) return;
     const form = new FormData(event.currentTarget);
     const read = (key: string) => String(form.get(key) ?? "").trim();
     submitting.current = true;
@@ -71,8 +92,10 @@ export function IssueCertificateDialog({ options, close, issue, local = false }:
     setError("");
     try {
       await issue({
-        name: read("name"), dateOfBirth: read("dateOfBirth"), passport: read("passport"), programme: read("programme"),
-        centre: read("centre"), registrar: read("registrar"), date: read("date"), grades: form.getAll("grade").map(String),
+        name: read("name"), dateOfBirth: read("dateOfBirth"), passport: read("passport"), programme,
+        centre: current && !current.centre && centre === recordedCentre ? "" : centre,
+        registrar: read("registrar"), date: read("date"), grades: form.getAll("grade").map(String),
+        ...(current ? { maskedIdentity: read("maskedIdentity"), overallResult: read("overallResult") } : {}),
       });
     } catch (cause) {
       submitting.current = false;
@@ -82,7 +105,7 @@ export function IssueCertificateDialog({ options, close, issue, local = false }:
   }
 
   return (
-    <Modal title="Issue a certificate" subtitle={local ? "Certificate and learner references are generated automatically."
+    <Modal title={current ? "Edit certificate" : "Issue a certificate"} subtitle={current ? current.reference : local ? "Certificate and learner references are generated automatically."
       : "A reference for QR verification is generated automatically."}
       close={dismiss} wide className="issue-certificate-dialog"
       icon={<span className="issue-heading-icon"><Plus size={18} aria-hidden="true" /></span>}>
@@ -90,43 +113,42 @@ export function IssueCertificateDialog({ options, close, issue, local = false }:
         <div className="modal-body issue-certificate-body">
           {options ? <fieldset className="admin-form-content" disabled={pending}>
             <div className="form-grid">
-              <IssueField label="Learner full name" required><input name="name" placeholder="e.g. Jane A. Smith" maxLength={200} required /></IssueField>
-              <IssueField label="Learner reference"><input value="auto-generated" readOnly /></IssueField>
-              <IssueField label="Date of birth"><input name="dateOfBirth" type="date" max={today} /></IssueField>
-              <IssueField label="Passport no."><input name="passport" placeholder="X0000000" maxLength={64} /></IssueField>
-              <IssueField label="Programme" required>
-                <select name="programme" value={programme} onChange={(event) => setProgramme(event.target.value)} required>
-                  <option value="">Select a programme…</option>
-                  {options.programmes.map((item) => <option key={item.reference} value={item.reference}
-                    disabled={!item.level || !item.subjects.length || !item.grades.length}>{item.reference} · {item.name}</option>)}
-                </select>
-              </IssueField>
-              <IssueField label="Delivering centre" required hint="Add centres in the shared Centre Register.">
-                <select key={programme} name="centre" defaultValue="" required>
-                  <option value="">Select a centre…</option>
-                  {eligibleCentres?.map((centre) => <option key={centre.reference} value={centre.reference}>{centre.name}</option>)}
-                </select>
-              </IssueField>
+              <IssueField label="Learner full name" required><input name="name" defaultValue={current?.name} placeholder="e.g. Jane A. Smith" maxLength={200} required /></IssueField>
+              <IssueField label="Learner reference"><input value={current ? current.learnerReference ?? "" : "auto-generated"} readOnly /></IssueField>
+              <IssueField label="Date of birth"><input name="dateOfBirth" type="date" max={today} defaultValue={current?.dateOfBirth ?? ""} /></IssueField>
+              <IssueField label="Passport no."><input name="passport" placeholder="X0000000" maxLength={64} defaultValue={current?.passport ?? ""} /></IssueField>
+              <SearchableSelect label="Programme" name="programme" placeholder="Search programmes" required
+                options={options.programmes.map(({ reference, name }) => ({ value: reference, label: `${reference} · ${name}` }))}
+                value={programme} onChange={changeProgramme} disabled={Boolean(current)} />
+              <SearchableSelect key={programme} label="Delivering centre" name="centre" required
+                placeholder={selected ? "Search centres" : "Select a programme first"} hint="Add centres in the shared Centre Register."
+                disabled={centreOptions.length === 0}
+                options={centreOptions}
+                value={centre} onChange={setCentre} />
               <IssueField label="Registered by" required hint="Registrar segment of the learner reference.">
-                <select name="registrar" defaultValue="AIPQUSA" required>
+                {current ? <input value={current.registrar ?? ""} readOnly /> : <select name="registrar" defaultValue="AIPQUSA" required>
                   <option value="AIPQUSA">AIPQUSA — direct AIPQ registration</option>
                   {[...registrarCodes].map((code) => <option key={code}>{code}</option>)}
-                </select>
+                </select>}
               </IssueField>
-              <IssueField label="Date issued" required><input name="date" type="date" defaultValue={today} required /></IssueField>
+              <IssueField label="Date issued" required><input name="date" type="date" defaultValue={current?.date ?? today} required /></IssueField>
+              {current && !current.passport && <IssueField label="Masked identity document number"><input name="maskedIdentity" defaultValue={current.maskedIdentity ?? ""} maxLength={64} /></IssueField>}
+              {current && <IssueField label="Overall result"><input name="overallResult" defaultValue={current.overallResult ?? ""} maxLength={100} /></IssueField>}
             </div>
-            <p className="issue-guide"><Info size={16} aria-hidden="true" />
+            {!current && <><p className="issue-guide"><Info size={16} aria-hidden="true" />
               <span>Subjects and credits come from the selected programme. Set each grade to issue the certificate. Issuing adds an audit entry.</span>
             </p>
-            {!canIssue && <p className="muted">Configure subjects and allowed grades in the Programme Register to issue a certificate.</p>}
-            {selected && eligibleCentres?.length === 0 && <p className="muted">No approved centre delivers this programme.</p>}
-            {selected && <fieldset key={selected.reference} className="admin-fieldset">
+            {options.programmes.length === 0 && <p className="muted">Add a programme in the <Link className="text-link" href={programmeUrl}>Programme Register</Link> to issue a certificate.</p>}
+            {selected && !configured && <p className="muted">This programme needs a qualification level, subjects and allowed grades before you can issue a certificate. <Link className="text-link" href={programmeUrl}>Open Programme Register</Link></p>}
+            {selected && eligibleCentres.length === 0 && <p className="muted">No approved centre delivers this programme.</p>}
+            </>}
+            {subjects.length > 0 && <fieldset key={programme} className="admin-fieldset">
               <legend>Transcript grades</legend>
-              <div className="form-grid">{selected.subjects.map((subject, index) => (
-                <IssueField key={subject.code ?? index} label={subject.credits == null ? subject.name : `${subject.name} (${subject.credits} credits)`} required>
-                  <select name="grade" defaultValue="" required>
+              <div className="form-grid">{subjects.map((subject, index) => (
+                <IssueField key={index} label={subject.credits == null ? subject.name : `${subject.name} (${subject.credits} credits)`} required={!current || Boolean(subject.grade)}>
+                  <select name="grade" defaultValue={subject.grade ?? ""} required={!current || Boolean(subject.grade)}>
                     <option value="">Select a grade…</option>
-                    {selected.grades.map((grade) => <option key={grade}>{grade}</option>)}
+                    {[...new Set([...grades, ...(subject.grade ? [subject.grade] : [])])].map((grade) => <option key={grade}>{grade}</option>)}
                   </select>
                 </IssueField>
               ))}</div>
@@ -137,7 +159,7 @@ export function IssueCertificateDialog({ options, close, issue, local = false }:
         <div className="modal-footer">
           <button type="button" className="button secondary" onClick={dismiss} disabled={pending}>Cancel</button>
           <button type="submit" className="button primary" disabled={!canIssue || pending}>
-            <Check size={16} aria-hidden="true" /> {pending ? "Issuing…" : "Issue certificate"}
+            <Check size={16} aria-hidden="true" /> {current ? (pending ? "Saving…" : "Save changes") : (pending ? "Issuing…" : "Issue certificate")}
           </button>
         </div>
       </form>
@@ -145,13 +167,14 @@ export function IssueCertificateDialog({ options, close, issue, local = false }:
   );
 }
 
-export function LiveIssueCertificateDialog({ options, close, resultBase }: {
+export function LiveIssueCertificateDialog({ options, close, resultBase, current }: {
+  current?: EditorRecord;
   options: CertificateIssueOptions | null; close: string; resultBase: string;
 }) {
   const router = useRouter();
-  return <IssueCertificateDialog options={options} close={() => router.replace(close, { scroll: false })}
+  return <IssueCertificateDialog options={options} current={current} close={() => router.replace(close, { scroll: false })}
     issue={async (input) => {
-      const { reference } = await adminMutation<{ reference: string }>("manage", { ...input, action: "create", register: "certificates" });
+      const { reference } = await adminMutation<{ reference: string }>("manage", { ...input, action: current ? "edit" : "create", reference: current?.reference, version: current?.version, register: "certificates" });
       const separator = resultBase.includes("?") ? "&" : "?";
       router.replace(`${resultBase}${separator}record=${encodeURIComponent(reference)}`);
       router.refresh();

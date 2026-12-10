@@ -22,6 +22,8 @@ type RegisterDefinition = {
   fields: Field[];
 };
 
+export const certificatePageSize = 15;
+
 export const registers: Record<Register, RegisterDefinition> = {
   certificates: {
     title: "Certificates",
@@ -63,7 +65,10 @@ export const registers: Record<Register, RegisterDefinition> = {
     example: "AIPQ/CTR/LK/00004",
     statuses: ["Approved", "Suspended"],
     fields: [
-      { key: "validThrough", label: "Approval valid through", type: "date", required: true },
+      { key: "validThrough", label: "Approval valid through", type: "date" },
+      { key: "registrar", label: "Registrar code" },
+      { key: "contact", label: "Primary contact" },
+      { key: "email", label: "Email" },
       { key: "scope", label: "Delivery scope (one programme per line)", type: "textarea" },
       { key: "suspension", label: "Suspension note", type: "textarea", required: true, status: "Suspended" },
     ],
@@ -72,7 +77,7 @@ export const registers: Record<Register, RegisterDefinition> = {
     title: "Memberships",
     singular: "Membership",
     description: "Manage professional designations and membership standing.",
-    create: "Add membership",
+    create: "Add member",
     name: "Member name",
     summary: "Membership level",
     date: "Member since",
@@ -82,6 +87,13 @@ export const registers: Record<Register, RegisterDefinition> = {
     fields: [
       { key: "title", label: "Professional title" },
       { key: "letters", label: "Designatory letters" },
+      { key: "email", label: "Email" },
+      { key: "admission", label: "Admission route" },
+      { key: "centre", label: "Approved centre" },
+      { key: "programme", label: "Programme" },
+      { key: "credential", label: "Credential ID" },
+      { key: "expires", label: "Expiry date", type: "date" },
+      { key: "payment", label: "Payment status" },
       { key: "inactive", label: "Inactive status note", type: "textarea", required: true, status: "Inactive" },
     ],
   },
@@ -156,6 +168,16 @@ export function canEdit(role: Role, register: Register) {
     || (role === "Centre officer" && register === "centres");
 }
 
+export function nextIdentifier(prefix: string, existing: string[], width: number) {
+  let highest = BigInt(0);
+  for (const identifier of existing) {
+    if (!identifier.startsWith(prefix)) continue;
+    const suffix = identifier.slice(prefix.length);
+    if (/^\d+$/.test(suffix) && BigInt(suffix) > highest) highest = BigInt(suffix);
+  }
+  return prefix + (highest + BigInt(1)).toString().padStart(width, "0");
+}
+
 export function validateRecord(workspace: Workspace, register: Register, input: RecordInput, id?: string) {
   const definition = registers[register];
   if (!input.reference || !input.name || !input.summary || !input.date) return "Complete all required fields.";
@@ -192,10 +214,10 @@ export function validateRecord(workspace: Workspace, register: Register, input: 
   if (register === "certificates" && input.details.maskedIdentity && !/[*•]/.test(input.details.maskedIdentity)) {
     return "Use a masked identity document number with an asterisk or bullet.";
   }
-  if (register === "centres" && input.details.validThrough < input.date) {
+  if (register === "centres" && input.details.validThrough && input.details.validThrough < input.date) {
     return "The approval end date must be on or after the approval start date.";
   }
-  if (input.subjects.some((subject) => !subject.name.trim() || !subject.grade.trim())) {
+  if (input.subjects.some((subject) => !subject.name.trim() || (register !== "programmes" && !subject.grade.trim()))) {
     return "Enter a name and grade for every transcript subject.";
   }
   const subjectCodes = input.subjects.map((subject) => subject.code.trim().toUpperCase()).filter(Boolean);

@@ -58,7 +58,7 @@ export async function findRecord(type, id, value, { liveOnly = false } = {}) {
         )) AS record
         FROM aipq.certificates AS certificate
         LEFT JOIN aipq.learning_centres AS centre ON centre.approval_id = certificate.centre_id AND NOT centre.is_demo
-        WHERE certificate.reference_number = $1 AND (NOT $2 OR NOT certificate.is_demo)`,
+        WHERE certificate.reference_number = $1 AND certificate.deleted_at IS NULL AND (NOT $2 OR NOT certificate.is_demo)`,
         [id, liveOnly],
       );
       const match = rows[0];
@@ -80,7 +80,7 @@ export async function findRecord(type, id, value, { liveOnly = false } = {}) {
         FROM aipq.learning_centres
         WHERE (approval_id = $1
           OR (NOT $3 AND strpos(lower(regexp_replace(name, '[[:space:]]+', ' ', 'g')), lower($2)) > 0))
-          AND (NOT $3 OR NOT is_demo)
+          AND deleted_at IS NULL AND (NOT $3 OR NOT is_demo)
         ORDER BY (approval_id = $1) DESC, is_demo, approval_id
         LIMIT 1`,
         [id, name, liveOnly],
@@ -106,7 +106,7 @@ export async function findRecord(type, id, value, { liveOnly = false } = {}) {
           'inactiveNote', inactive_note
         )) AS record
         FROM aipq.memberships
-        WHERE membership_number = $1 AND (NOT $2 OR NOT is_demo)`,
+        WHERE membership_number = $1 AND deleted_at IS NULL AND (NOT $2 OR NOT is_demo)`,
         [id, liveOnly],
       );
       const match = rows[0];

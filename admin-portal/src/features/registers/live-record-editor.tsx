@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { Modal } from "@/components/ui";
 import { adminMutation } from "@/data/admin-requests";
-import type { CatalogueSubject, EditorData, EditorRecord, LiveRegister } from "@/domain/live";
+import type { CatalogueSubject, EditorData, LiveRegister } from "@/domain/live";
 import { registers } from "@/domain/registers";
 
-type ChoiceValue = { value: string; label: string; disabled?: boolean };
+type ChoiceValue = { value: string; label: string };
 const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 function TextField({ name, label, value, type = "text", required = false, max = 200, readOnly = false }: {
@@ -25,32 +25,8 @@ function SelectField({ name, label, values, initial, required = false, onChange 
   return <label className="field">{label}<select name={name} defaultValue={initial ?? ""} required={required}
     onChange={onChange && ((event) => onChange(event.target.value))}>
     <option value="">Choose {label.toLowerCase()}</option>
-    {values.map(({ value, label, disabled }) => <option key={value} value={value} disabled={disabled}>{label}</option>)}
+    {values.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
   </select></label>;
-}
-
-function ProgrammeSubjects({ current }: { current: EditorRecord | null }) {
-  const [ids, setIds] = useState(() => Array.from({ length: current?.subjects?.length || 1 }, (_, index) => index + 1));
-  const [nextId, setNextId] = useState(ids.length + 1);
-  return (
-    <fieldset className="admin-fieldset">
-      <legend>Subjects and credits</legend>
-      {ids.map((id, index) => {
-        const subject = current?.subjects?.[id - 1];
-        return <div className="programme-subject" key={id}>
-          <TextField name="subjectCode" label={`Subject ${index + 1} code`} value={subject?.code} max={32} required />
-          <TextField name="subjectName" label="Subject name" value={subject?.name} required />
-          <label className="field">Credits<input name="subjectCredits" type="number" min="0" max="10000" step="1" defaultValue={subject?.credits ?? 0} required /></label>
-          <button className="icon-button" type="button" aria-label={`Remove subject ${index + 1}`} disabled={ids.length === 1}
-            onClick={() => setIds(ids.filter((row) => row !== id))}><Trash2 size={16} /></button>
-        </div>;
-      })}
-      <button className="button secondary" type="button" disabled={ids.length >= 100} onClick={() => {
-        setIds([...ids, nextId]);
-        setNextId(nextId + 1);
-      }}><Plus size={16} /> Add subject</button>
-    </fieldset>
-  );
 }
 
 function TranscriptFields({ subjects, grades, editing }: { subjects: CatalogueSubject[]; grades: string[]; editing: boolean }) {
@@ -71,21 +47,18 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
 }) {
   const router = useRouter();
   const current = data.record;
-  const [programme, setProgramme] = useState(current?.programme ?? "");
   const [originalLevel, setOriginalLevel] = useState("");
-  const [admission, setAdmission] = useState(current ? current.admission ?? "" : "programme");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const selected = data.programmes.find(({ reference }) => reference === programme);
+  const submitting = useRef(false);
+  const selected = data.programmes.find(({ reference }) => reference === current?.programme);
   const level = data.levels.find(({ name }) => name === originalLevel);
-  const existingProgramme = current?.programme && !data.programmes.some((item) => item.reference === current.programme)
-    ? [{ value: current.programme, label: current.programme }] : [];
-  const programmes = [...existingProgramme, ...data.programmes.map((item) => ({
-    value: item.reference, label: `${item.reference} · ${item.name}`,
-  }))];
   const centres = data.centres.filter((item) => item.reference === current?.centre ||
     (item.status === "approved" && selected && (item.scope.includes(selected.reference) || item.scope.includes(selected.name))))
     .map((item) => ({ value: item.reference, label: item.name }));
+  if (current?.centre && !centres.some(({ value }) => value === current.centre)) {
+    centres.unshift({ value: current.centre, label: current.centreName || current.centre });
+  }
   const today = new Date().toISOString().slice(0, 10);
   const fields = registers[register];
   const heading = levelAction === "edit" ? "Edit membership level" : levelAction === "create" ? "Add membership level"
@@ -93,7 +66,7 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (submitting.current) return;
     const form = new FormData(event.currentTarget);
     const payload: Record<string, unknown> = {
       ...Object.fromEntries(form), register, action: levelAction === "edit" ? "level-edit" : levelAction ? "level" : current ? "edit" : "create",
@@ -101,12 +74,7 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
     };
     if (register === "certificates") payload.grades = form.getAll("grade");
     if (register === "centres") payload.scope = form.getAll("scope");
-    if (register === "programmes") {
-      payload.subjects = form.getAll("subjectCode").map((code, index) => ({
-        code, name: form.getAll("subjectName")[index], credits: Number(form.getAll("subjectCredits")[index]),
-      }));
-      payload.grades = String(form.get("gradeScale")).split(",").map((grade) => grade.trim()).filter(Boolean);
-    }
+    submitting.current = true;
     setPending(true);
     setError("");
     try {
@@ -115,15 +83,12 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The record could not be saved.");
-    } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
 
-  return (
-    <section className="panel admin-editor" aria-label={heading}>
-      <div className="panel-heading"><div><h2>{heading}</h2>{current && <p>{current.reference}</p>}</div></div>
-      <form className="modal-body admin-editor-form" method="post" onSubmit={submit}>
+  const content = <>
         <fieldset className="admin-form-content" disabled={pending}>
           {levelAction ? (
             <div className="form-grid">
@@ -136,11 +101,6 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
             <>
               <div className="form-grid">
                 <TextField name="name" label={fields.name} value={current?.name} required />
-                {register === "programmes" && <>
-                  <TextField name="code" label="Programme code" value={current?.reference} max={32} readOnly={Boolean(current)} required />
-                  <TextField name="level" label="Qualification level" value={current?.level} required />
-                  <TextField name="gradeScale" label="Allowed grades (comma separated)" value={current?.grades?.join(", ")} max={1650} required />
-                </>}
                 {register === "certificates" && <>
                   <TextField name="learnerReference" label="Learner reference" value={current?.learnerReference} readOnly />
                   <TextField name="dateOfBirth" label="Date of birth" type="date" value={current?.dateOfBirth} />
@@ -159,28 +119,9 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
                   <TextField name="contact" label="Contact name" value={current?.contact} />
                   <TextField name="email" label="Contact email" type="email" value={current?.email} max={254} />
                   <TextField name="date" label="Approved since" type="date" value={current?.date ?? today} required />
-                  <TextField name="validThrough" label="Approval valid through" type="date" value={current?.validThrough} required />
-                </>}
-                {register === "memberships" && <>
-                  <TextField name="email" label="Email" type="email" value={current?.email} max={254} />
-                  <SelectField name="level" label="Membership level" initial={current?.level} required
-                    values={data.levels.map((level) => ({ value: level.name, label: level.name, disabled: !level.designation && level.name !== current?.level }))} />
-                  <TextField name="title" label="Membership title" value={current?.title} />
-                  <TextField name="letters" label="Designatory letters" value={current?.letters} max={32} />
-                  <SelectField name="admission" label="Admission route" initial={admission} onChange={setAdmission} required={current?.admission !== null}
-                    values={[{ value: "programme", label: "Completed an AIPQ programme" }, { value: "experience", label: "Admitted on work experience" }]} />
-                  {admission === "programme" && <>
-                    <SelectField name="programme" label="Programme" values={programmes} initial={programme} onChange={setProgramme} required />
-                    <SelectField key={programme} name="centre" label="Approved centre" values={centres} initial={current?.centre} required />
-                    <TextField name="credential" label="Certificate reference" value={current?.credential} max={120} />
-                  </>}
-                  <TextField name="date" label="Activation date" type="date" value={current?.date ?? today} required />
-                  <TextField name="expires" label="Expiry date" type="date" value={current?.expires} required={current?.expires !== null} />
-                  <SelectField name="payment" label="Payment status" initial={current ? current.payment : "paid"} required={current?.payment !== null}
-                    values={[{ value: "paid", label: "Paid" }, { value: "due", label: "Payment due" }, { value: "overdue", label: "Overdue" }, { value: "waived", label: "Waived" }]} />
+                  <TextField name="validThrough" label="Approval valid through" type="date" value={current?.validThrough} />
                 </>}
               </div>
-              {register === "programmes" && <ProgrammeSubjects current={current} />}
               {register === "certificates" && <TranscriptFields editing
                 subjects={current?.subjects ?? []} grades={current?.gradeScale ?? selected?.grades ?? []} />}
               {register === "centres" && (
@@ -196,9 +137,29 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
           )}
         </fieldset>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="page-actions"><button type="submit" className="button primary" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
-          <Link href={close} className="button secondary" prefetch={false}>Cancel</Link></div>
+  </>;
+  const save = <button type="submit" className="button primary" disabled={pending}>{pending ? "Saving…" : "Save"}</button>;
+  if (levelAction) {
+    return <section className="panel admin-editor" aria-label={heading}>
+      <div className="panel-heading"><div><h2>{heading}</h2>{current && <p>{current.reference}</p>}</div></div>
+      <form className="modal-body admin-editor-form" method="post" onSubmit={submit}>
+        {content}
+        <div className="page-actions">{save}<Link href={close} className="button secondary" prefetch={false}>Cancel</Link></div>
       </form>
-    </section>
-  );
+    </section>;
+  }
+
+  function dismiss() {
+    if (!submitting.current) router.replace(close, { scroll: false });
+  }
+
+  return <Modal title={heading ?? "Edit record"} subtitle={current?.reference} close={dismiss} wide className="register-create-dialog">
+    <form method="post" onSubmit={submit} aria-busy={pending}>
+      <div className="modal-body register-create-body admin-editor-form">{content}</div>
+      <div className="modal-footer">
+        <button type="button" className="button secondary" onClick={dismiss} disabled={pending}>Cancel</button>
+        {save}
+      </div>
+    </form>
+  </Modal>;
 }

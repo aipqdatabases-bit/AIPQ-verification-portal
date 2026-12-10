@@ -1,5 +1,7 @@
 import type { AdminRecord, Register, Workspace } from "@/domain/admin";
 
+export const defaultMembershipLevels = [{ name: "Fellow Member", designation: "FM" }, { name: "Associate Member", designation: "AM" }];
+
 function record(reference: string, name: string, summary: string, date: string, status: string, details: Record<string, string> = {}): AdminRecord {
   return { id: reference, reference, name, summary, date, status, details, subjects: [] };
 }

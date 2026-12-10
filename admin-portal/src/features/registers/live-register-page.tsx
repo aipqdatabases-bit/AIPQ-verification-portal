@@ -4,12 +4,17 @@ import { formatRegisterDate } from "@/components/dates";
 import { PageHeading, StatusBadge } from "@/components/ui";
 import { readLive } from "@/data/live-server";
 import { statusLabel, toAdminRecord, type AuditResults, type EditorData, type EditorRecord, type LiveRegister, type RegisterResults, type VerificationResult } from "@/domain/live";
-import { registers } from "@/domain/registers";
+import { certificatePageSize, registers } from "@/domain/registers";
 import { RecordDetails } from "./record-details";
 import { LiveRecordEditor } from "./live-record-editor";
 import { CertificateQr, ChangeRecordStatus } from "./live-record-actions";
 import { CertificateCells, CertificateHeaders } from "./certificate-register-columns";
 import { LiveIssueCertificateDialog } from "./issue-certificate-dialog";
+import { LiveCentreRegistrationDialog } from "./centre-registration-dialog";
+import { LiveCatalogueDialog } from "./live-catalogue-dialog";
+import { LiveDeleteRecordDialog } from "./delete-record-dialog";
+import { LiveRecordViewDialog } from "./live-record-view-dialog";
+import { RecordActions } from "./record-actions";
 
 export type RegisterFilters = Record<string, string | string[] | undefined>;
 
@@ -69,29 +74,37 @@ function AdditionalDetails({ register, record }: { register: LiveRegister; recor
 
 export async function LiveRegisterPage({ register, filters, isAdmin }: { register: LiveRegister; filters: RegisterFilters; isAdmin: boolean }) {
   const definition = registers[register];
+  const certificates = register === "certificates";
   const programmes = register === "programmes";
   const base = `/${register}`;
   const q = currentFilter(filters, "q", 120);
   const status = definition.statuses.find((value) => value.toLowerCase() === filters.status)?.toLowerCase() ?? "";
   const requestedPage = typeof filters.page === "string" ? Number(filters.page) : 1;
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10_000) : 1;
-  const reference = !programmes || isAdmin ? currentFilter(filters, "record", 120) : "";
+  const reference = currentFilter(filters, "record", 120);
   const levelAction = register === "memberships" && filters.levelEdit === "1" ? "edit"
     : register === "memberships" && filters.levelNew === "1" ? "create" : null;
-  const editorMode = isAdmin && (filters.new === "1" || (filters.edit === "1" && reference) || levelAction);
-  const issuing = isAdmin && register === "certificates" && filters.new === "1";
+  const creatingInModal = isAdmin && filters.new === "1";
+  const editing = isAdmin && filters.edit === "1" && Boolean(reference) && !creatingInModal;
+  const editorMode = creatingInModal || editing || (isAdmin && Boolean(levelAction));
+  const deleting = isAdmin && filters.delete === "1" && Boolean(reference) && !editorMode;
+  const viewing = Boolean(reference) && !editorMode && !deleting;
+  const catalogueDialog = (programmes || register === "memberships") && (creatingInModal || (editing && !levelAction));
   const filterFields = fields[register];
   const selectedFilters = filterFields.map(({ name }) => [name, currentFilter(filters, name)] as const).filter(([, value]) => value);
-  const params = new URLSearchParams({ q, status, page: String(page), limit: "20" });
+  const params = new URLSearchParams({ q, status, page: String(page), limit: String(certificates ? certificatePageSize : 20) });
   selectedFilters.forEach(([key, value]) => params.set(key, value));
-  const [list, detail, editor, history] = await Promise.all([
+  const [list, detail, editor, history, programmeDetail] = await Promise.all([
     readLive<RegisterResults>(register, params),
-    reference && !programmes ? readLive<{ record: VerificationResult }>(register, new URLSearchParams({ reference })) : null,
-    isAdmin && (reference || editorMode) ? readLive<EditorData>("manage", new URLSearchParams({ register, reference: issuing ? "" : reference })) : null,
-    isAdmin && reference && !editorMode ? readLive<AuditResults>("audit", new URLSearchParams({ register, target: reference })) : null,
+    viewing && !programmes ? readLive<{ record: VerificationResult }>(register, new URLSearchParams({ reference })) : null,
+    isAdmin && (reference || editorMode) ? readLive<EditorData>("manage", new URLSearchParams({ register, reference: creatingInModal ? "" : reference })) : null,
+    isAdmin && viewing ? readLive<AuditResults>("audit", new URLSearchParams({ register, target: reference })) : null,
+    !isAdmin && viewing && programmes ? readLive<{ record: EditorRecord }>("programmes", new URLSearchParams({ reference })) : null,
   ]);
   const result = list.data;
   const current = editor?.data?.record;
+  const programmeRecord = programmes ? current ?? programmeDetail?.data?.record : null;
+  const viewRecord = programmeRecord ?? current;
   const record = detail?.data && toAdminRecord(detail.data.record);
   if (record && register === "certificates" && current) {
     Object.assign(record.details, {
@@ -102,7 +115,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
   }
   const qrUrl = current && register === "certificates" ? publicQrUrl(reference) : null;
 
-  function href(pageNumber: number, recordId?: string, action?: "new" | "edit" | "levelNew" | "levelEdit") {
+  function href(pageNumber: number, recordId?: string, action?: "new" | "edit" | "delete" | "levelNew" | "levelEdit") {
     const query = new URLSearchParams();
     if (q) query.set("q", q);
     if (status) query.set("status", status);
@@ -113,10 +126,13 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
     return query.size ? `${base}?${query}` : base;
   }
 
+  const deletePage = result?.records.some((row) => row.reference === reference)
+    ? Math.max(1, Math.min(page, Math.ceil((result.total - 1) / result.limit))) : page;
+
   return (
     <>
       <PageHeading title={definition.title} description={definition.description} actions={isAdmin && <>
-        <Link className="button primary" href={href(page, undefined, "new")} prefetch={false} scroll={register !== "certificates"}>
+        <Link className="button primary" href={href(page, undefined, "new")} prefetch={false} scroll={false}>
           <Plus size={16} /> {definition.create}
         </Link>
         {register === "memberships" && <>
@@ -126,24 +142,29 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
         {!programmes && <a className="button secondary" href={`/api/admin/export?${new URLSearchParams({ register, q, status, ...Object.fromEntries(selectedFilters) })}`}>
           <Download size={16} /> Export CSV</a>}
       </>} />
-      {issuing && <LiveIssueCertificateDialog options={editor?.data ?? null} close={href(page, reference)} resultBase={href(page)} />}
-      {editorMode && !issuing && (editor?.data
+      {(creatingInModal || (editing && current)) && certificates && <LiveIssueCertificateDialog key={current?.reference ?? "new"} current={current ?? undefined} options={editor?.data ?? null} close={href(page, reference)} resultBase={href(page)} />}
+      {(creatingInModal || (editing && current)) && register === "centres" && <LiveCentreRegistrationDialog key={current?.reference ?? "new"} current={current ?? undefined} programmes={editor?.data?.programmes ?? null} close={href(page, reference)} resultBase={href(page)} />}
+      {catalogueDialog && (creatingInModal || current
+        ? <LiveCatalogueDialog key={`${register}:${editing ? reference : "new"}:${current?.version}`} register={register} editing={editing}
+          data={editor?.data ?? null} close={href(page, reference)} resultBase={href(page)} />
+        : <section className="panel empty-state" role="alert">The editor is unavailable. Reload the register to try again.</section>)}
+      {editorMode && !creatingInModal && !catalogueDialog && !(editing && current && (certificates || register === "centres")) && (editor?.data
         ? <LiveRecordEditor key={`${reference}:${current?.version}:${levelAction}`} register={register} data={editor.data}
           levelAction={levelAction} resultBase={href(page)} close={href(page, reference)} />
         : <section className="panel empty-state" role="alert">The editor is unavailable. Reload the register to try again.</section>)}
-      {reference && !editorMode && (
-        <section className="panel" aria-label="Record details">
-          <div className="panel-heading">
-            <div><h2>{definition.singular}</h2><p>{reference}</p></div>
-            <div className="page-actions">
-              {current && <Link className="button primary" href={href(page, reference, "edit")} prefetch={false}>Edit record</Link>}
-              <Link className="button secondary" href={href(page)} prefetch={false}>Close details</Link>
-            </div>
-          </div>
+      {deleting && (current
+        ? <LiveDeleteRecordDialog key={reference} register={register} record={current} title={`Delete ${definition.singular.toLowerCase()}`}
+          close={href(page)} result={href(deletePage)} />
+        : <LiveRecordViewDialog title={`Delete ${definition.singular.toLowerCase()}`} reference={reference} close={href(page)}>
+          <p className="modal-body" role="alert">{editor?.status === 404 ? "No live record matches this reference." : "The record is temporarily unavailable."}</p>
+        </LiveRecordViewDialog>)}
+      {viewing && (
+        <LiveRecordViewDialog key={reference} title={`View ${definition.singular.toLowerCase()}`} reference={reference}
+          close={href(page)} edit={current ? href(page, reference, "edit") : undefined}>
           {record
             ? <RecordDetails register={register} record={record} />
-            : (!programmes || !current) && <p className="modal-body" role="status">{(detail?.status ?? editor?.status) === 404 ? "No live record matches this reference." : "The record is temporarily unavailable."}</p>}
-          {current && <AdditionalDetails register={register} record={current} />}
+            : !programmeRecord && <p className="modal-body" role="status">{(detail?.status ?? editor?.status ?? programmeDetail?.status) === 404 ? "No live record matches this reference." : "The record is temporarily unavailable."}</p>}
+          {viewRecord && <AdditionalDetails register={register} record={viewRecord} />}
           {qrUrl && <div className="modal-body"><CertificateQr reference={reference} url={qrUrl} /></div>}
           {current && register !== "programmes" && <ChangeRecordStatus key={`${reference}:${current.version}`} register={register} record={current} />}
           {isAdmin && <div className="modal-body record-history"><div className="page-actions"><h3>Record history</h3>
@@ -154,7 +175,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
                 {typeof event.detail.reason === "string" && <p>{String(event.detail.from)} → {String(event.detail.to)} · {event.detail.reason}</p>}</li>
             ))}</ul> : <p className="muted">{history?.data ? "No changes have been recorded in the audit log." : "History is temporarily unavailable."}</p>}
           </div>}
-        </section>
+        </LiveRecordViewDialog>
       )}
       <section className={`panel register-panel${reference ? " recent-panel" : ""}`} aria-label={`${definition.title} register`}>
         <form className="register-toolbar live-filters" action={base}>
@@ -178,20 +199,24 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
         {result && result.records.length > 0 ? (
           <div className="table-scroll"><table>
             <thead><tr>
-              <th scope="col">{definition.reference}</th>
-              {register === "certificates" ? <CertificateHeaders showIdentity={isAdmin} /> : <>
+              <th scope="col">{certificates ? "Reference" : definition.reference}</th>
+              {certificates ? <CertificateHeaders /> : <>
                 <th scope="col">{definition.name}</th>
                 <th scope="col">{definition.summary}</th><th scope="col">{programmes ? "Most recent issue" : definition.date}</th>
               </>}
               {!programmes && <th scope="col">Status</th>}
+              <th scope="col">Actions</th>
             </tr></thead>
             <tbody>{result.records.map((row) => (
               <tr key={row.reference}>
-                  <td>{programmes && !isAdmin ? row.reference : <Link className="record-link" href={href(page, row.reference)} prefetch={false}>{row.reference}</Link>}</td>
-                {register === "certificates" ? <CertificateCells row={row} showIdentity={isAdmin} /> : <>
+                  <td><Link className="record-link" href={href(page, row.reference)} prefetch={false} scroll={false}>{row.reference}</Link></td>
+                {certificates ? <CertificateCells row={row} /> : <>
                   <td className="cell-strong">{row.name}</td><td>{row.summary || "—"}</td><td className="nowrap">{formatRegisterDate(row.date)}</td>
                 </>}
                 {!programmes && <td>{row.status ? <StatusBadge status={statusLabel(row.status)} /> : "—"}</td>}
+                <td><RecordActions reference={row.reference} view={href(page, row.reference)}
+                  edit={isAdmin ? href(page, row.reference, "edit") : undefined}
+                  remove={isAdmin ? href(page, row.reference, "delete") : undefined} /></td>
               </tr>
             ))}</tbody>
           </table></div>

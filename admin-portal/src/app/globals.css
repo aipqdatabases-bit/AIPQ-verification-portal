@@ -541,6 +541,13 @@ tbody tr:hover { background: #fafbfd; }
 .cell-strong { font-weight: 650; }
 .record-link { white-space: nowrap; color: #2b557f; font-weight: 700; }
 .row-link { width: 28px; height: 28px; border-color: transparent; }
+.record-actions { display: flex; align-items: center; gap: 4px; }
+.record-delete-action { color: #a51e2d; }
+.button.danger { color: white; background: #a51e2d; border-color: #a51e2d; }
+.button.danger:hover:not(:disabled) { background: #871826; }
+.delete-heading-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 8px; color: #a51e2d; background: #fbecee; }
+.delete-record-body { display: grid; gap: 13px; }
+.delete-record-body .form-grid { grid-template-columns: 1fr; gap: 5px; }
 .register-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 19px; }
 .search-box { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 40px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--muted); }
 .search-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -568,6 +575,9 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .modal-heading p { margin-top: 4px; color: var(--muted); }
 .modal-footer { justify-content: flex-end; border-top: 1px solid var(--line); }
 .modal-body { padding: 18px 21px 21px; }
+.register-view-dialog[open] { display: flex; flex-direction: column; }
+.register-view-dialog :is(.modal-heading, .modal-footer) { flex-shrink: 0; }
+.register-view-body { overflow-y: auto; }
 .issue-certificate-dialog[open] { display: flex; flex-direction: column; }
 .issue-certificate-dialog .modal-heading { align-items: flex-start; justify-content: flex-start; }
 .issue-certificate-dialog .modal-heading h2 { font-size: 19px; }
@@ -585,6 +595,63 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .issue-guide { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 11px 13px; border: 1px solid #d5e1f4; border-radius: 7px; background: #eff4fb; color: var(--navy); font-size: 13px; }
 .issue-guide svg { margin-top: 2px; color: var(--blue); }
 .issue-certificate-dialog .modal-footer { flex-shrink: 0; background: #f6f8fb; }
+.centre-registration-dialog[open] { display: flex; flex-direction: column; width: min(94vw, 505px); }
+.centre-registration-dialog .modal-heading { align-items: flex-start; justify-content: flex-start; }
+.centre-registration-dialog .modal-heading h2 { font-size: 19px; }
+.centre-registration-dialog .modal-heading p { font-size: 13px; }
+.centre-registration-dialog .modal-heading > .icon-button { margin-left: auto; }
+.centre-heading-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 8px; background: #edf2fa; color: var(--blue); }
+.centre-registration-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.centre-registration-body { overflow-y: auto; }
+.centre-registration-dialog .modal-footer { flex-shrink: 0; background: #f6f8fb; }
+.centre-registration-dialog .centre-location-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.centre-registration-fields .form-grid label { font-size: 13px; }
+.centre-registration-field { display: grid; align-content: start; gap: 4px; }
+.centre-registration-field small { color: var(--muted); font-size: 12px; }
+.register-create-dialog[open] { display: flex; flex-direction: column; }
+.register-create-dialog .modal-heading { align-items: flex-start; justify-content: flex-start; }
+.register-create-dialog .modal-heading h2 { font-size: 19px; }
+.register-create-dialog .modal-heading p { font-size: 13px; }
+.register-create-dialog .modal-heading > .icon-button { margin-left: auto; }
+.register-create-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.register-create-body { overflow-y: auto; }
+.register-create-dialog .modal-footer { flex-shrink: 0; background: #f6f8fb; }
+.register-create-fields .form-grid { gap: 13px; }
+.register-create-fields .form-grid label, .create-subjects legend { font-size: 13px; font-weight: 650; }
+.register-create-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.register-create-fields small, .create-subject-total { color: var(--muted); font-size: 12px; }
+.create-subjects { min-width: 0; margin: 0; padding: 0; border: 0; }
+.create-subjects legend { margin-bottom: 6px; padding: 0; }
+.create-subject { display: grid; grid-template-columns: minmax(0, 1fr) minmax(65px, 94px) 34px; gap: 8px; margin-bottom: 8px; }
+.create-subject .icon-button { width: 34px; border: 0; color: #a51e2d; }
+.create-inline-button { min-height: 30px; font-size: 13px; }
+.create-subject-total { margin-top: 6px; }
+.create-level-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 8px; }
+.create-level-field button.create-inline-button { margin-top: 23px; min-height: 39px; }
+.create-level-field > small { grid-column: 1 / -1; }
+.register-create-fields .create-dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.required-mark { color: #a51e2d; }
+.searchable-select { width: 100%; min-width: 0; }
+.searchable-select-label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 650; }
+.searchable-select-control { display: flex; min-height: 39px; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.searchable-select-control:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.searchable-select-control > input[role="combobox"] { flex: 1; min-width: 0; min-height: 37px; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; outline: 0; }
+.searchable-select-control:has(input:disabled) { background: #f3f6f9; }
+.searchable-select-hint { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.searchable-select-control button, .searchable-select-values button { display: grid; place-items: center; border: 0; background: transparent; }
+.searchable-select-control button { width: 38px; color: var(--muted); }
+.searchable-select-values, .searchable-select-options { list-style: none; padding: 0; }
+.searchable-select-values { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.searchable-select-values li { display: flex; align-items: center; min-width: 0; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 7px; background: #edf2fa; font-size: 13px; }
+.searchable-select-values span { overflow-wrap: anywhere; }
+.searchable-select-values button { flex: 0 0 24px; height: 24px; padding: 0; }
+.searchable-select-values button:hover { color: var(--blue); }
+.searchable-select-options, .searchable-select-empty { margin: 4px 0 0; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.searchable-select-options { max-height: 150px; overflow-y: auto; }
+.searchable-select-options li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; }
+.searchable-select-options li:is(:hover, [data-active]) { background: #edf2fa; }
+.searchable-select-check { display: grid; place-items: center; flex: 0 0 16px; height: 16px; border: 1px solid var(--line); border-radius: 4px; color: var(--blue); }
+.searchable-select-empty { padding: 8px 10px; color: var(--muted); }
 .form-grid, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 17px; }
 .form-grid label, .subject-fields label { display: grid; align-content: start; gap: 4px; font-size: 14px; font-weight: 650; }
 .form-grid input, .form-grid select, .form-grid textarea { min-width: 0; width: 100%; min-height: 39px; border: 1px solid var(--line); border-radius: 7px; background: white; padding: 7px 10px; font-weight: 400; }
@@ -684,7 +751,6 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .admin-editor-form textarea { min-height: 74px; }
 .admin-fieldset { margin: 0; padding: 12px 15px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .admin-fieldset legend { padding-inline: 5px; font-weight: 690; }
-.programme-subject { display: grid; grid-template-columns: minmax(95px, 1fr) minmax(130px, 2fr) minmax(73px, .55fr) auto; gap: 8px; align-items: end; margin-bottom: 10px; }
 .admin-checks { display: flex; flex-wrap: wrap; gap: 12px 20px; }
 .live-filters { align-items: end; flex-wrap: wrap; }
 .live-filters > :is(.field, select) { width: auto; max-width: 100%; }
@@ -703,11 +769,6 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .qr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .admin-dashboard-actions { margin: 18px 0; }
 .capitalize { text-transform: capitalize; }
-
-@media (max-width: 580px) {
-  .programme-subject { grid-template-columns: minmax(75px, 1fr) minmax(115px, 2fr); align-items: end; }
-  .programme-subject .icon-button { justify-self: end; }
-}
 
 @media (max-width: 780px) {
   .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
@@ -778,6 +839,8 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
   .stat-card { padding-inline: 13px; }
   .table-footer { padding-inline: 11px; }
   .form-grid { grid-template-columns: 1fr; }
+  .centre-registration-dialog .centre-location-fields { grid-template-columns: 1fr; }
+  .register-create-fields .create-dates { grid-template-columns: 1fr; }
   .subject-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-grid { gap: 11px; }
 }

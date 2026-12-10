@@ -48,5 +48,6 @@ export default async function SectionPage({ params, searchParams }: Props) {
   if (section === "team") return <TeamPage />;
   if (section === "bulk-import") return <BulkImport />;
   const query = await searchParams;
-  return <RegisterPage key={section} register={section} recordId={typeof query.record === "string" ? query.record : undefined} create={query.new === "1"} />;
+  return <RegisterPage key={section} register={section} recordId={typeof query.record === "string" ? query.record : undefined}
+    create={query.new === "1"} edit={query.edit === "1"} remove={query.delete === "1"} />;
 }
