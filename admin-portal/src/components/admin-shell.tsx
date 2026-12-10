@@ -1,5 +1,8 @@
 "use client";
 
+import toast from "react-hot-toast";
+import { notifyError, notifyResult, redirectWithNotice } from "@/components/admin-feedback";
+
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -120,14 +123,14 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
     try {
       const response = await fetch("/api/admin/session", { method: "DELETE" });
       if (response.ok) {
-        window.location.replace("/login");
+        redirectWithNotice("/login", "Signed out successfully.");
         return;
       }
     } catch {
       // Allow the user to retry after the connection recovers.
     }
     setSigningOut(false);
-    setSignOutError("Could not sign out. Try again.");
+    notifyError(setSignOutError, "Could not sign out. Try again.");
   }
 
   async function searchLive(event: FormEvent<HTMLFormElement>) {
@@ -140,8 +143,10 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
       if (!response.ok) throw new Error("Search unavailable.");
       const { results } = await response.json() as { results: SearchResult[] };
       setLiveSearch({ query: queryKey, results });
+      notifyResult(results.length ? `Found ${results.length} matching records.` : "No matching records.");
     } catch {
       setLiveSearch({ query: queryKey, results: [], error: "Register search is temporarily unavailable." });
+      notifyResult("Register search is temporarily unavailable.", false);
     } finally {
       setSearching(false);
     }
@@ -334,9 +339,14 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
               <button
                 key={account.role} type="button" className="account-option"
                 onClick={async () => {
-                  await adminRepository.execute({ type: "switch-role", role: account.role });
-                  setDialog(null);
-                  if (active !== "overview" && !canView(account.role, active)) router.push("/");
+                  try {
+                    await adminRepository.execute({ type: "switch-role", role: account.role });
+                    setDialog(null);
+                    toast.success(`Switched to ${account.role}.`);
+                    if (active !== "overview" && !canView(account.role, active)) router.push("/");
+                  } catch {
+                    notifyResult("Could not switch the demo account.", false);
+                  }
                 }}
               >
                 <span className="avatar">{account.initials}</span>

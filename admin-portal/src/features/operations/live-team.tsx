@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { notifyError, notifyResult } from "@/components/admin-feedback";
+import toast from "react-hot-toast";
 import { UserRoundPlus } from "lucide-react";
 import { PageHeading } from "@/components/ui";
 import type { AdminUser, StaffAccount } from "@/domain/live";
@@ -11,7 +13,6 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [createdEmail, setCreatedEmail] = useState("");
   const [changing, setChanging] = useState<StaffAccount>();
   const [statusError, setStatusError] = useState("");
   const [statusPending, setStatusPending] = useState(false);
@@ -23,10 +24,11 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
     setStatusError("");
     try {
       await adminMutation("users", { email: changing.email, active: !changing.active }, "PATCH");
+      notifyResult(changing.active ? "Staff account deactivated." : "Staff account reactivated.");
       setChanging(undefined);
       router.refresh();
     } catch (cause) {
-      setStatusError(cause instanceof Error ? cause.message : "The account status could not be changed.");
+      notifyError(setStatusError, cause instanceof Error ? cause.message : "The account status could not be changed.");
     } finally {
       setStatusPending(false);
     }
@@ -37,7 +39,6 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
     if (pending || !users) return;
     const element = event.currentTarget;
     const form = new FormData(element);
-    setCreatedEmail("");
     setError("");
     setPending(true);
     try {
@@ -52,14 +53,14 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
       }
       const { user, error } = await response.json() as { user?: AdminUser; error?: string };
       if (!response.ok || !user) {
-        setError(error ?? "Could not add the user. Try again.");
+        notifyError(setError, error ?? "Could not add the user. Try again.");
         return;
       }
       element.reset();
-      setCreatedEmail(user.email);
+      toast.success(`Account created for ${user.email}.`);
       router.refresh();
     } catch {
-      setError("Could not add the user. Try again.");
+      notifyError(setError, "Could not add the user. Try again.");
     } finally {
       setPending(false);
     }
@@ -110,7 +111,6 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
                 aria-describedby="staff-password-hint" disabled={pending} required />
               <p id="staff-password-hint" className="muted">Use 15 to 128 characters and share the password privately.</p>
               {error && <p className="form-error" role="alert">{error}</p>}
-              {createdEmail && <p className="feedback-success" role="status">Account created for {createdEmail}.</p>}
               <button className="button primary" type="submit" disabled={pending}>
                 <UserRoundPlus size={17} aria-hidden="true" /> {pending ? "Adding…" : "Add user"}
               </button>

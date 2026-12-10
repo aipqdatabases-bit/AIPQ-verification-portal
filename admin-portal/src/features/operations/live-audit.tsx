@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { ExportCsvButton } from "./export-csv-button";
+import { AuditIntegrityCheck } from "./audit-integrity-check";
+import { OperationNotice } from "@/components/operation-notice";
 import { PageHeading } from "@/components/ui";
 import { readLive } from "@/data/live-server";
 import type { AuditResults } from "@/domain/live";
@@ -25,8 +27,8 @@ export async function LiveAudit({ filters }: { filters: Record<string, string | 
   return (
     <>
       <PageHeading title="Audit log" description="Review staff activity and changes to the live registers." actions={<>
-        <a className="button secondary" href={`/api/admin/audit?${params}&export=1`}><Download size={16} /> Export CSV</a>
-        <Link className="button secondary" href={`${base}&page=${page}&check=1`} prefetch={false}>Run integrity check</Link>
+        <ExportCsvButton href={`/api/admin/audit?${params}&export=1`} filename="aipq-audit.csv" />
+        <AuditIntegrityCheck />
       </>} />
       {integrity && <p className={integrity.data?.valid ? "feedback-success" : "form-error"} role="status">
         {integrity.data?.valid ? `Integrity check passed for ${integrity.data.count} entries.` : integrity.data
@@ -34,7 +36,10 @@ export async function LiveAudit({ filters }: { filters: Record<string, string | 
           : "The integrity check is temporarily unavailable."}
       </p>}
       <section className="panel">
+        {filters.applied === "1" && <OperationNotice key={params.toString()} successful={Boolean(log)}
+          message={log ? "Audit filters applied." : "The audit log could not be loaded."} />}
         <form action="/audit" className="register-toolbar live-filters">
+          <input type="hidden" name="applied" value="1" />
           <label className="field">Search activity<input name="q" defaultValue={q} maxLength={120} /></label>
           <label className="field">Exact target<input name="target" defaultValue={target} maxLength={254} /></label>
           <label className="field">Register<select name="register" defaultValue={register}>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { notifyResult } from "@/components/admin-feedback";
 import { Calendar, Check, ChevronDown } from "lucide-react";
 import type { DashboardPeriod } from "@/domain/live";
 
@@ -46,9 +47,10 @@ export function PeriodSelector({
     if (next === value) return;
     if (onChange) {
       onChange(next);
+      notifyResult("Reporting period updated.");
       return;
     }
-    router.push(next === "6m" ? "/" : `/?period=${encodeURIComponent(next)}`, { scroll: false });
+    router.push(`/?period=${encodeURIComponent(next)}&periodChanged=1`, { scroll: false });
   }
 
   return (

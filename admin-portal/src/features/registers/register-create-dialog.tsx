@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { notifyError } from "@/components/admin-feedback";
 import { Check, type LucideIcon } from "lucide-react";
 import { Modal } from "@/components/ui";
 
@@ -53,7 +54,7 @@ export function RegisterCreateDialog({ title, subtitle, icon: Icon, action, clos
     } catch (cause) {
       submitting.current = false;
       setPending(false);
-      setError(cause instanceof Error ? cause.message : "The record could not be saved.");
+      notifyError(setError, cause instanceof Error ? cause.message : "The record could not be saved.");
     }
   }
 

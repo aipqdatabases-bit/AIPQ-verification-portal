@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import toast from "react-hot-toast";
 import { ArrowDownToLine, ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import { navigation } from "@/components/navigation";
 import { formatDate, PageHeading, StatusBadge } from "@/components/ui";
@@ -27,7 +28,6 @@ export function RegisterPage({ register, recordId, create, edit, remove }: {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const [notice, setNotice] = useState("");
   const definition = registers[register];
   const certificates = register === "certificates";
   const pageSize = certificates ? certificatePageSize : 8;
@@ -71,7 +71,6 @@ export function RegisterPage({ register, recordId, create, edit, remove }: {
           {canCreate && <Link href={`/${register}?new=1`} scroll={false} className="button primary"><Plus size={17} />{definition.create}</Link>}
         </>
       } />
-      {notice && <div className="feedback-success" role="status">{notice}</div>}
       {recordId && !selected && <p className="form-error" role="status">This record could not be found in the demo register.</p>}
       <section className="panel register-panel" aria-label={`${definition.title} register`}>
         <div className="register-toolbar">
@@ -121,33 +120,33 @@ export function RegisterPage({ register, recordId, create, edit, remove }: {
       </section>
       {certificates && (creating || editing) && <DemoIssueCertificateDialog key={editing ? selected?.id : "new"} current={editing ? selected : undefined}
         close={editing ? () => router.replace(selectedUrl, { scroll: false }) : close} saved={() => {
-        setNotice(editing ? "Certificate updated in the demo register." : "Certificate issued in the demo register.");
+        toast.success(editing ? "Certificate updated in the demo register." : "Certificate issued in the demo register.");
         if (editing) router.replace(selectedUrl, { scroll: false });
         else close();
       }} />}
       {register === "centres" && (creating || editing) && <DemoCentreRegistrationDialog key={editing ? selected?.id : "new"} current={editing ? selected : undefined}
         close={editing ? () => router.replace(selectedUrl, { scroll: false }) : close} saved={() => {
-        setNotice(editing ? "Learning centre updated in the demo register." : "Learning centre registered in the demo register.");
+        toast.success(editing ? "Learning centre updated in the demo register." : "Learning centre registered in the demo register.");
         if (editing) router.replace(selectedUrl, { scroll: false });
         else close();
       }} />}
       {catalogue && (creating || editCatalogue) && <DemoCatalogueDialog key={editCatalogue ? selected?.id : "new"} register={register}
         current={editCatalogue ? selected : undefined} close={editCatalogue ? () => router.replace(selectedUrl, { scroll: false }) : close} saved={() => {
-          setNotice(editCatalogue ? "Record updated in the demo register." : "Record added to the demo register.");
+          toast.success(editCatalogue ? "Record updated in the demo register." : "Record added to the demo register.");
           if (editCatalogue) router.replace(selectedUrl, { scroll: false });
           else close();
         }} />}
       {deleting && selected && <DeleteRecordDialog key={selected.id} title={`Delete ${definition.singular.toLowerCase()}`}
         name={selected.name} reference={selected.reference} close={close} remove={async (confirmation) => {
           await adminRepository.execute({ type: "delete", register, id: selected.id, confirmation });
-          setNotice("Record deleted from the demo register.");
+          toast.success("Record deleted from the demo register.");
           close();
         }} />}
       {!deleting && !editing && !(creating && register !== "reports") && (selected || creating) && (
         <RecordDialog key={`${selected?.id ?? "new"}:${editing}`} register={register} record={selected} editable={canWrite} close={close}
           initialEditing={editing} onCancelEdit={editing ? () => router.replace(selectedUrl, { scroll: false }) : undefined}
           onEdit={register !== "reports" ? () => router.push(`${selectedUrl}&edit=1`, { scroll: false }) : undefined} saved={() => {
-          setNotice(selected ? "Record updated in the demo register." : "Record added to the demo register.");
+          toast.success(selected ? "Record updated in the demo register." : "Record added to the demo register.");
           close();
         }} />
       )}

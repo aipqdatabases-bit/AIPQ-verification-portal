@@ -24,12 +24,22 @@ export function DemoIssueCertificateDialog({ close, saved, current }: { close: (
     if (input.passport && !/^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/.test(input.passport)) throw new Error("Enter a valid passport number.");
     const passportCharacters = input.passport.replace(/[ -]/g, "");
     if (current) {
+      const changed = input.programme !== current.details.programmeCode;
+      if (changed && (!programme || !centre)) throw new Error("Choose a programme and delivering centre.");
+      if (changed && records.memberships.some(({ details }) => details.credential === current.reference &&
+        (details.programmeCode !== input.programme || details.centreReference !== input.centre))) {
+        throw new Error("A membership uses this certificate as its credential. Update that membership before changing the programme.");
+      }
+      const subjects = changed && programme ? programme.subjects.map((subject, index) => ({
+        key: String(index), code: subject.code ?? "", name: subject.name, credits: String(subject.credits ?? ""), grade: input.grades[index],
+      })) : current.subjects.map((subject, index) => ({ ...subject, grade: input.grades[index] }));
       await adminRepository.execute({ type: "save", register: "certificates", id: current.id, input: {
-        ...current, name: input.name, date: input.date,
+        ...current, name: input.name, date: input.date, summary: changed ? programme!.name : current.summary,
         details: { ...current.details, centre: centre?.name ?? current.details.centre, dateOfBirth: input.dateOfBirth, passport: input.passport,
+          ...(changed && programme ? { programmeCode: programme.reference, level: programme.level, credits: String(programme.subjects.reduce((total, subject) => total + (subject.credits ?? 0), 0)) } : {}),
           maskedIdentity: input.passport ? `••••${passportCharacters.length > 4 ? passportCharacters.slice(-4) : ""}` : input.maskedIdentity ?? "",
           result: input.overallResult ?? "" },
-        subjects: current.subjects.map((subject, index) => ({ ...subject, grade: input.grades[index] })),
+        subjects,
       } });
       saved();
       return;

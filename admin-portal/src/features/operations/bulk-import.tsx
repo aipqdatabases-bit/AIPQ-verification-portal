@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import { notifyError } from "@/components/admin-feedback";
+import toast from "react-hot-toast";
 import { ArrowDownToLine, FileUp, UploadCloud } from "lucide-react";
 import { PageHeading } from "@/components/ui";
 import { adminRepository } from "@/data/browser-repository";
@@ -15,7 +17,6 @@ export function BulkImport() {
   const workspace = useAdmin();
   const [preview, setPreview] = useState<{ filename: string; inputs: RecordInput[] }>();
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function loadFile(event: ChangeEvent<HTMLInputElement>) {
@@ -23,7 +24,6 @@ export function BulkImport() {
     event.currentTarget.value = "";
     if (!file) return;
     setPreview(undefined);
-    setNotice("");
     setError("");
     setBusy(true);
     try {
@@ -46,8 +46,9 @@ export function BulkImport() {
         return input;
       });
       setPreview({ filename: file.name, inputs });
+      toast.success(`${inputs.length} ${inputs.length === 1 ? "record" : "records"} ready to import.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to read this CSV file.");
+      notifyError(setError, cause instanceof Error ? cause.message : "Unable to read this CSV file.");
     } finally {
       setBusy(false);
     }
@@ -59,10 +60,10 @@ export function BulkImport() {
     setError("");
     try {
       await adminRepository.execute({ type: "import", inputs: preview.inputs });
-      setNotice(`${preview.inputs.length} certificate${preview.inputs.length === 1 ? "" : "s"} imported into the demo register.`);
+      toast.success(`${preview.inputs.length} certificate${preview.inputs.length === 1 ? "" : "s"} imported into the demo register.`);
       setPreview(undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to import certificates.");
+      notifyError(setError, cause instanceof Error ? cause.message : "Unable to import certificates.");
     } finally {
       setBusy(false);
     }
@@ -73,7 +74,6 @@ export function BulkImport() {
       <PageHeading title="Bulk import" description="Preview and add new certificate records from a CSV file." actions={
         <button type="button" onClick={() => downloadCsv("aipq-certificate-template.csv", [headings])} className="button secondary"><ArrowDownToLine size={17} /> Download template</button>
       } />
-      {notice && <p role="status" className="feedback-success">{notice}</p>}
       <section className="panel upload-panel">
         <div className="panel-heading"><div><h2>Upload certificate CSV</h2><p>Use the template column order and enter issue dates as YYYY-MM-DD.</p></div></div>
         <div className="upload-area">

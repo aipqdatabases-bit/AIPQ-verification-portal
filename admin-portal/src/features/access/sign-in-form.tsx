@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { notifyError, redirectWithNotice } from "@/components/admin-feedback";
 import { ArrowRight } from "lucide-react";
 
 export function SignInForm({ unavailable }: { unavailable: boolean }) {
@@ -20,19 +21,19 @@ export function SignInForm({ unavailable }: { unavailable: boolean }) {
         body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
       });
       if (response.ok) {
-        window.location.replace("/");
+        redirectWithNotice("/", "Signed in successfully.");
         return;
       }
       const { error } = await response.json() as { error?: string };
       if (error) {
-        setError(error);
+        notifyError(setError, error);
         setPending(false);
         return;
       }
     } catch {
       // Show the same service message for network and unexpected response errors.
     }
-    setError("Sign-in is temporarily unavailable. Try again.");
+    notifyError(setError, "Sign-in is temporarily unavailable. Try again.");
     setPending(false);
   }
 

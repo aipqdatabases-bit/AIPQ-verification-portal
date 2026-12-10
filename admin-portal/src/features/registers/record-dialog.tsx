@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { notifyError } from "@/components/admin-feedback";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { adminRepository } from "@/data/browser-repository";
 import type { AdminRecord, RecordInput, Register, Subject } from "@/domain/admin";
@@ -46,7 +47,7 @@ export function RecordDialog({ register, record, editable, close, saved, onEdit,
       await adminRepository.execute({ type: "save", register, input, id: record?.id });
       saved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to save this record.");
+      notifyError(setError, cause instanceof Error ? cause.message : "Unable to save this record.");
     } finally {
       setPending(false);
     }

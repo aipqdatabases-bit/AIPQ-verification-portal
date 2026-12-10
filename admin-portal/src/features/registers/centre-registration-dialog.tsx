@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type FormEvent } from "react";
+import { notifyError } from "@/components/admin-feedback";
 import { Building2, Check } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { SearchableSelect, type SelectOption } from "@/components/ui/searchable-select";
@@ -69,7 +70,7 @@ export function CentreRegistrationDialog({ programmes, close, registerCentre, cu
     } catch (cause) {
       submitting.current = false;
       setPending(false);
-      setError(cause instanceof Error ? cause.message : "The learning centre could not be registered.");
+      notifyError(setError, cause instanceof Error ? cause.message : "The learning centre could not be registered.");
     }
   }
 

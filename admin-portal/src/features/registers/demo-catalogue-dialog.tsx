@@ -4,6 +4,7 @@ import { adminRepository } from "@/data/browser-repository";
 import { demoCatalogue, demoProgramme } from "@/data/demo-catalogue";
 import { defaultMembershipLevels } from "@/data/fixtures";
 import { useAdmin } from "@/data/use-admin";
+import { notifyResult } from "@/components/admin-feedback";
 import type { AdminRecord } from "@/domain/admin";
 import { nextIdentifier } from "@/domain/registers";
 import { MemberDialog } from "./member-dialog";
@@ -56,6 +57,7 @@ export function DemoCatalogueDialog({ register, current, close, saved }: {
     expires: current.details.expires ?? "", payment: current.details.payment ?? "",
   }} addLevel={async (level) => {
     await adminRepository.execute({ type: "add-membership-level", level });
+    notifyResult("Membership level added.", true, true);
   }} saveMember={async (input) => {
     const snapshot = adminRepository.getSnapshot();
     const existing = snapshot.records.memberships.map(({ reference }) => reference);

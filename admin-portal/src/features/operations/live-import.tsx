@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { notifyError, notifyResult } from "@/components/admin-feedback";
 import { Download, FileUp } from "lucide-react";
 import { PageHeading } from "@/components/ui";
 import { adminMutation } from "@/data/admin-requests";
@@ -47,13 +48,14 @@ export function LiveImport() {
   async function load(file?: File) {
     if (!file) return;
     if (file.size > 350_000) {
-      setError("Choose a CSV smaller than 350 KB.");
+      notifyError(setError, "Choose a CSV smaller than 350 KB.");
       return;
     }
     try {
       update(await file.text());
+      notifyResult("CSV loaded.");
     } catch {
-      setError("The file could not be read.");
+      notifyError(setError, "The file could not be read.");
     }
   }
 
@@ -66,10 +68,13 @@ export function LiveImport() {
       const rows = csvRows(source);
       const response = await adminMutation<{ results: ImportRow[] }>("import", { action, rows, confirmed });
       setResults(response.results);
+      const succeeded = response.results.filter(({ status }) => status === (action === "preview" ? "ready" : "imported")).length;
+      const skipped = response.results.length - succeeded;
+      notifyResult(`${succeeded} ${action === "preview" ? "ready to import" : "imported"}${skipped ? `, ${skipped} skipped or invalid` : ""}.`, succeeded > 0);
       setPhase(action);
       setConfirmed(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The batch could not be processed.");
+      notifyError(setError, cause instanceof Error ? cause.message : "The batch could not be processed.");
     } finally {
       setPending(false);
     }

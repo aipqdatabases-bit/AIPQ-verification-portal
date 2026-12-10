@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Toaster } from "react-hot-toast";
 import { statusTone } from "@/domain/registers";
 
 export { formatDate } from "./dates";
@@ -36,6 +37,7 @@ export function Modal({ title, subtitle, close, children, wide = false, classNam
       className={["modal", wide && "modal-wide", className].filter(Boolean).join(" ")}
       ref={dialog}
       aria-labelledby={id}
+      data-notification-id={id}
       onCancel={(event) => { event.preventDefault(); close(); }}
     >
       <div className="modal-heading">
@@ -44,6 +46,7 @@ export function Modal({ title, subtitle, close, children, wide = false, classNam
         <button className="icon-button" type="button" onClick={close} aria-label="Close dialog"><X /></button>
       </div>
       {children}
+      <Toaster toasterId={id} position="top-right" />
     </dialog>
   );
 }

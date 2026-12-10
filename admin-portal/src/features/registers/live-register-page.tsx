@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Download, Plus, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
+import { ExportCsvButton } from "@/features/operations/export-csv-button";
+import { OperationNotice } from "@/components/operation-notice";
 import { formatRegisterDate } from "@/components/dates";
 import { PageHeading, StatusBadge } from "@/components/ui";
 import { readLive } from "@/data/live-server";
@@ -139,8 +141,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
           <Link className="button secondary" href={href(page, undefined, "levelNew")} prefetch={false}>Add membership level</Link>
           <Link className="button secondary" href={href(page, undefined, "levelEdit")} prefetch={false}>Edit membership level</Link>
         </>}
-        {!programmes && <a className="button secondary" href={`/api/admin/export?${new URLSearchParams({ register, q, status, ...Object.fromEntries(selectedFilters) })}`}>
-          <Download size={16} /> Export CSV</a>}
+        {!programmes && <ExportCsvButton filename={`aipq-${register}.csv`} href={`/api/admin/export?${new URLSearchParams({ register, q, status, ...Object.fromEntries(selectedFilters) })}`} />}
       </>} />
       {(creatingInModal || (editing && current)) && certificates && <LiveIssueCertificateDialog key={current?.reference ?? "new"} current={current ?? undefined} options={editor?.data ?? null} close={href(page, reference)} resultBase={href(page)} />}
       {(creatingInModal || (editing && current)) && register === "centres" && <LiveCentreRegistrationDialog key={current?.reference ?? "new"} current={current ?? undefined} programmes={editor?.data?.programmes ?? null} close={href(page, reference)} resultBase={href(page)} />}
@@ -178,7 +179,10 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
         </LiveRecordViewDialog>
       )}
       <section className={`panel register-panel${reference ? " recent-panel" : ""}`} aria-label={`${definition.title} register`}>
+        {filters.applied === "1" && <OperationNotice key={params.toString()} successful={Boolean(result)}
+          message={result ? "Register filters applied." : "The register could not be loaded."} />}
         <form className="register-toolbar live-filters" action={base}>
+          <input type="hidden" name="applied" value="1" />
           <label className="search-box"><Search size={17} /><input aria-label="Search records" name="q" placeholder="Search by name or reference" defaultValue={q} maxLength={120} /></label>
           {!programmes && (
             <select aria-label="Filter by status" name="status" defaultValue={status}>

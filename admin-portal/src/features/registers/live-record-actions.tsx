@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { notifyError, notifyResult } from "@/components/admin-feedback";
 import { QrCode } from "lucide-react";
 import { adminMutation } from "@/data/admin-requests";
 import { statusLabel, type EditorRecord, type LiveRegister } from "@/domain/live";
@@ -26,7 +27,7 @@ export function ChangeRecordStatus({ register, record }: { register: Exclude<Liv
       });
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The status could not be changed.");
+      notifyError(setError, cause instanceof Error ? cause.message : "The status could not be changed.");
     } finally {
       setPending(false);
     }
@@ -68,8 +69,9 @@ export function CertificateQr({ reference, url }: { reference: string; url: stri
       link.href = image;
       link.download = `AIPQ-QR-${reference.replaceAll("/", "-")}.png`;
       link.click();
+      notifyResult("QR code download started.");
     } catch {
-      setError("The QR code could not be generated.");
+      notifyError(setError, "The QR code could not be generated.");
     } finally {
       setPending(false);
     }

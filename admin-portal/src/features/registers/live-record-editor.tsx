@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { notifyError } from "@/components/admin-feedback";
 import { Modal } from "@/components/ui";
 import { adminMutation } from "@/data/admin-requests";
 import type { CatalogueSubject, EditorData, LiveRegister } from "@/domain/live";
@@ -82,7 +83,7 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
       router.replace(response.reference ? `${resultBase}${resultBase.includes("?") ? "&" : "?"}record=${encodeURIComponent(response.reference)}` : close);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The record could not be saved.");
+      notifyError(setError, cause instanceof Error ? cause.message : "The record could not be saved.");
       submitting.current = false;
       setPending(false);
     }

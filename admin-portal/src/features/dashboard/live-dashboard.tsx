@@ -1,3 +1,4 @@
+import { OperationNotice } from "@/components/operation-notice";
 import { readLive } from "@/data/live-server";
 import { isLiveRegister, type DashboardDetails, type DashboardPeriod, type EditorData, type OverviewResult } from "@/domain/live";
 import { LiveIssueCertificateDialog } from "@/features/registers/issue-certificate-dialog";
@@ -47,10 +48,12 @@ export async function LiveDashboard({
   isAdmin,
   period,
   issue,
+  periodChanged,
 }: {
   isAdmin: boolean;
   period: DashboardPeriod;
   issue: boolean;
+  periodChanged: boolean;
 }) {
   const showIssueDialog = isAdmin && issue;
   const overviewHref = period === "6m" ? "/" : `/?period=${period}`;
@@ -108,6 +111,8 @@ export async function LiveDashboard({
     : null;
 
   return <>
+    {isAdmin && periodChanged && <OperationNotice key={period} successful={Boolean(stats)}
+      message={stats ? "Reporting period updated." : "The report could not be loaded."} />}
     <OverviewView
       data={{
         period,

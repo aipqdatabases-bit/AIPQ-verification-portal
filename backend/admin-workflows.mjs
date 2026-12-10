@@ -278,15 +278,38 @@ async function issue(db, input, issueKey = null) {
     programme.level, date, input.name, input.maskedIdentity || null, input.overallResult || null,
     subjects.reduce((sum, subject) => sum + subject.credits, 0), centre.reference, centre.name, issueKey, programme.grades,
     input.dateOfBirth, input.passport || null]);
+  await insertTranscript(db, reference, subjects);
+  return reference;
+}
+
+async function insertTranscript(db, reference, subjects) {
   await db.query(`INSERT INTO aipq.transcript_subjects (certificate_reference, display_order, subject_code, subject_name, grade, credits)
     SELECT $1, position, subject->>'code', subject->>'name', subject->>'grade', (subject->>'credits')::int
     FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS rows(subject, position)`, [reference, JSON.stringify(subjects)]);
-  return reference;
 }
 
 async function editCertificate(db, body, current) {
   const learner = learnerFields(body, current);
   requireInput(learner.date.slice(0, 4) === current.date.slice(0, 4), "The issue year is part of the certificate reference.");
+  const programmeCode = body.programme === undefined ? current.programme : field(body.programme, "programme code", { max: 32 });
+  if (programmeCode !== current.programme) {
+    const programme = await record(db, "programmes", programmeCode);
+    requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the programme subjects and grading scale first.");
+    const centre = await approvedCentre(db, body.centre, programme);
+    const subjects = gradesFor(programme.subjects, programme.grades, body.grades);
+    const { rowCount } = await db.query(`SELECT 1 FROM aipq.memberships WHERE credential_reference = $1 AND deleted_at IS NULL
+      AND (programme_code IS DISTINCT FROM $2 OR centre_id IS DISTINCT FROM $3) LIMIT 1`, [current.reference, programmeCode, centre.reference]);
+    requireInput(!rowCount, "A membership uses this certificate as its credential. Update that membership before changing the programme.", 409);
+    await db.query(`UPDATE aipq.certificates SET learner_name=$1, issue_date=$2, masked_identity_document_number=$3,
+      overall_result=$4, centre_id=$5, delivery_centre=$6, date_of_birth=$7, passport_number=$8,
+      qualification_code=$9, qualification_name=$10, qualification_level=$11, total_credits=$12, transcript_grade_scale=$13
+      WHERE reference_number=$14`, [learner.name, learner.date, learner.maskedIdentity || null, learner.overallResult || null,
+      centre.reference, centre.name, learner.dateOfBirth, learner.passport || null, programmeCode, programme.name, programme.level,
+      subjects.reduce((sum, subject) => sum + subject.credits, 0), programme.grades, current.reference]);
+    await db.query("DELETE FROM aipq.transcript_subjects WHERE certificate_reference = $1", [current.reference]);
+    await insertTranscript(db, current.reference, subjects);
+    return current.reference;
+  }
   let centre = { reference: current.centre, name: current.centreName };
   if (body.centre && body.centre !== current.centre) {
     centre = await approvedCentre(db, body.centre, await record(db, "programmes", current.programme));
@@ -390,7 +413,9 @@ export async function writeRegister(body, actor) {
     } else {
       reference = await save[register](db, body, current);
     }
-    await appendAudit(db, actor, register, current ? "Record edited" : "Record created", reference);
+    const detail = register === "certificates" && current && body.programme && body.programme !== current.programme
+      ? { previousProgramme: current.programme, programme: body.programme } : undefined;
+    await appendAudit(db, actor, register, current ? "Record edited" : "Record created", reference, detail);
     return reply(current ? 200 : 201, { reference });
   }, { serialize: true });
 }

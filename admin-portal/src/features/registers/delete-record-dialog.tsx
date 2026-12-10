@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { notifyError } from "@/components/admin-feedback";
 import { Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { adminMutation } from "@/data/admin-requests";
@@ -35,7 +36,7 @@ export function DeleteRecordDialog({ name, reference, title, close, remove }: {
     } catch (cause) {
       submitting.current = false;
       setPending(false);
-      setError(cause instanceof Error ? cause.message : "The record could not be deleted.");
+      notifyError(setError, cause instanceof Error ? cause.message : "The record could not be deleted.");
     }
   }
 

@@ -1,15 +1,26 @@
+import { notifyResult } from "@/components/admin-feedback";
+
 export function downloadCsv(filename: string, rows: string[][]) {
   const csv = rows.map((row) => row.map((value) => {
     // Prevent spreadsheet applications from interpreting exported text as a formula.
     const text = /^[\t\r\n]|^\s*[=+\-@]/.test(value) ? "'" + value : value;
     return '"' + text.replaceAll('"', '""') + '"';
   }).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadCsvFile(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), filename);
+}
+
+export function downloadCsvFile(blob: Blob, filename: string) {
+  try {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    link.click();
+    notifyResult("CSV download started.");
+  } catch {
+    notifyResult("Could not start the CSV download.", false);
+  }
 }
 
 export function parseCsv(source: string) {
