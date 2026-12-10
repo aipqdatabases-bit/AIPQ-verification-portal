@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
-import { ExportCsvButton } from "@/features/operations/export-csv-button";
+import { ExportButton } from "@/features/operations/export-csv-button";
 import { OperationNotice } from "@/components/operation-notice";
 import { formatRegisterDate } from "@/components/dates";
 import { PageHeading, StatusBadge } from "@/components/ui";
@@ -74,7 +74,7 @@ function AdditionalDetails({ register, record }: { register: LiveRegister; recor
   </dl>;
 }
 
-export async function LiveRegisterPage({ register, filters, isAdmin }: { register: LiveRegister; filters: RegisterFilters; isAdmin: boolean }) {
+export async function LiveRegisterPage({ register, filters, isAdmin, canViewAudit = isAdmin }: { register: LiveRegister; filters: RegisterFilters; isAdmin: boolean; canViewAudit?: boolean }) {
   const definition = registers[register];
   const certificates = register === "certificates";
   const programmes = register === "programmes";
@@ -100,7 +100,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
     readLive<RegisterResults>(register, params),
     viewing && !programmes ? readLive<{ record: VerificationResult }>(register, new URLSearchParams({ reference })) : null,
     isAdmin && (reference || editorMode) ? readLive<EditorData>("manage", new URLSearchParams({ register, reference: creatingInModal ? "" : reference })) : null,
-    isAdmin && viewing ? readLive<AuditResults>("audit", new URLSearchParams({ register, target: reference })) : null,
+    canViewAudit && viewing ? readLive<AuditResults>("audit", new URLSearchParams({ register, target: reference })) : null,
     !isAdmin && viewing && programmes ? readLive<{ record: EditorRecord }>("programmes", new URLSearchParams({ reference })) : null,
   ]);
   const result = list.data;
@@ -141,7 +141,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
           <Link className="button secondary" href={href(page, undefined, "levelNew")} prefetch={false}>Add membership level</Link>
           <Link className="button secondary" href={href(page, undefined, "levelEdit")} prefetch={false}>Edit membership level</Link>
         </>}
-        {!programmes && <ExportCsvButton filename={`aipq-${register}.csv`} href={`/api/admin/export?${new URLSearchParams({ register, q, status, ...Object.fromEntries(selectedFilters) })}`} />}
+        {!programmes && <ExportButton filename={`aipq-${register}.${certificates ? "xlsx" : "csv"}`} href={`/api/admin/export?${new URLSearchParams({ register, q, status, ...Object.fromEntries(selectedFilters) })}`} />}
       </>} />
       {(creatingInModal || (editing && current)) && certificates && <LiveIssueCertificateDialog key={current?.reference ?? "new"} current={current ?? undefined} options={editor?.data ?? null} close={href(page, reference)} resultBase={href(page)} />}
       {(creatingInModal || (editing && current)) && register === "centres" && <LiveCentreRegistrationDialog key={current?.reference ?? "new"} current={current ?? undefined} programmes={editor?.data?.programmes ?? null} close={href(page, reference)} resultBase={href(page)} />}
@@ -168,7 +168,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
           {viewRecord && <AdditionalDetails register={register} record={viewRecord} />}
           {qrUrl && <div className="modal-body"><CertificateQr reference={reference} url={qrUrl} /></div>}
           {current && register !== "programmes" && <ChangeRecordStatus key={`${reference}:${current.version}`} register={register} record={current} />}
-          {isAdmin && <div className="modal-body record-history"><div className="page-actions"><h3>Record history</h3>
+          {canViewAudit && <div className="modal-body record-history"><div className="page-actions"><h3>Record history</h3>
             <Link href={`/audit?${new URLSearchParams({ register, target: reference })}`} className="text-link" prefetch={false}>Open in audit log</Link>
           </div>
             {history?.data?.entries.length ? <ul>{history.data.entries.map(({ sequence, event }) => (

@@ -1,0 +1,162 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { ArrowLeft, Check, ChevronDown, Info, LockKeyhole, Pencil, Plus, ShieldCheck, UserRound, UserRoundPlus } from "lucide-react";
+import { Modal } from "@/components/ui";
+import { notifyError, notifyResult } from "@/components/admin-feedback";
+import { adminMutation } from "@/data/admin-requests";
+import { permissionOptions, type AccessRole, type Permission } from "@/domain/access";
+import type { AdminUser, StaffAccount } from "@/domain/live";
+import { AccessPreview, AccountStatus, lastSignInLabel } from "./user-access-preview";
+
+export type UserDialogState = { mode: "add"; user?: never } | { mode: "view" | "edit" | "role" | "status"; user: StaffAccount };
+
+export function UserDialog({ state, roles, close, saved }: { state: UserDialogState; roles: AccessRole[]; close: () => void; saved: () => void }) {
+  const { mode, user } = state;
+  const [roleId, setRoleId] = useState(user?.role ?? "staff");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const role = roles.find((item) => item.id === roleId);
+  const adding = mode === "add";
+  const editing = mode === "edit";
+  const viewing = mode === "view";
+  const status = mode === "status";
+  const title = adding ? "Add a user" : editing ? "Edit user" : viewing ? "User details" : status ? `${user.active ? "Deactivate" : "Reactivate"} user` : "Assign role";
+  const action = adding ? "Add user" : mode === "role" ? "Save role" : status ? `${user.active ? "Deactivate" : "Reactivate"} user` : "Save changes";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = new FormData(event.currentTarget);
+    setPending(true);
+    setError("");
+    try {
+      if (adding) {
+        await adminMutation("users", { email: form.get("email"), password: form.get("password"), role: roleId });
+      } else if (user) {
+        const changes = mode === "role" ? { role: roleId } : status ? { active: !user.active }
+          : { newEmail: form.get("email"), ...(form.get("password") ? { password: form.get("password") } : {}) };
+        await adminMutation("users", { email: user.email, expected: { role: user.role, active: user.active }, ...changes }, "PATCH");
+      }
+      notifyResult(adding ? "User account created." : mode === "role" ? "User role updated." : status ? `User ${user.active ? "deactivated" : "reactivated"}.` : "User details updated.");
+      saved();
+    } catch (cause) {
+      notifyError(setError, cause instanceof Error ? cause.message : "The change could not be saved. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <Modal title={title} subtitle={adding ? "Create an account and assign system access." : user.email}
+    icon={<span className="user-dialog-icon">{adding ? <UserRoundPlus size={20} /> : mode === "role" ? <ShieldCheck size={20} /> : status ? <LockKeyhole size={20} /> : <UserRound size={20} />}</span>}
+    className="user-dialog" close={() => { if (!pending) close(); }}>
+    <form className="user-dialog-form" onSubmit={submit} aria-busy={pending}>
+      <div className="user-dialog-body">
+        {viewing && <dl className="user-detail-grid"><div><dt>Email address</dt><dd>{user.email}</dd></div><div><dt>Assigned role</dt><dd>{role?.name ?? user.role}</dd></div><div><dt>Status</dt><dd><AccountStatus active={user.active} /></dd></div><div><dt>Last sign-in (UTC)</dt><dd>{lastSignInLabel(user.lastSignIn)}</dd></div></dl>}
+        {(adding || editing) && <div className="form-grid user-form-fields">
+          <label htmlFor="user-email"><span>Email address <em aria-hidden="true">*</em></span><input id="user-email" name="email" type="email" autoComplete="off" placeholder="name@organisation.com" defaultValue={user?.email} maxLength={254} required disabled={pending} aria-describedby="user-email-hint" /></label>
+          <p id="user-email-hint" className="user-field-hint">Used as the account identifier when signing in.</p>
+          <label htmlFor="user-password"><span>{adding ? "Initial password" : "New password (optional)"}{adding && <em aria-hidden="true"> *</em>}</span><input id="user-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={256} required={adding} disabled={pending} aria-describedby="user-password-hint" placeholder={adding ? "Create an initial password" : "Leave blank to keep the current password"} /></label>
+          <p id="user-password-hint" className="user-field-hint">Use 15 to 128 characters. Share the password privately.</p>
+        </div>}
+        {(adding || mode === "role") && <div className="form-grid user-form-fields"><label htmlFor="assigned-role"><span>Assign role <em aria-hidden="true">*</em></span><select id="assigned-role" value={roleId} onChange={(event) => setRoleId(event.target.value)} disabled={pending} required>{roles.map((item) => <option value={item.id} key={item.id}>{item.name}{item.builtin ? "" : " · Custom"}</option>)}</select></label></div>}
+        {status ? <>
+          <div className="user-status-change"><AccountStatus active={user.active} /><span aria-hidden="true">→</span><AccountStatus active={!user.active} /></div>
+          <p>{user.active ? "This user will lose access to the administration console. Their active sessions will end immediately." : "This user will be able to sign in again with their existing password and assigned role."}</p>
+          <p className="muted">{user.active ? "You can reactivate this account at any time." : `Assigned role: ${role?.name ?? user.role}.`}</p>
+        </> : !editing && <AccessPreview role={role} />}
+        {!viewing && !status && <div className="user-dialog-notice"><Info size={15} /><p>{adding ? "New accounts are active immediately. Give the user their initial password to sign in." : "Changes end this user’s active sessions. They will need to sign in again."}</p></div>}
+        {(mode === "role" || adding) && role?.permissions.includes("users.manage") && <div className="user-dialog-notice"><ShieldCheck size={15} /><p>This role can manage all users and roles, including granting full access.</p></div>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </div>
+      <div className="modal-footer">
+        <button className="button secondary" type="button" onClick={close} disabled={pending}>{viewing ? "Close" : "Cancel"}</button>
+        {!viewing && <button className={`button ${status && user.active ? "user-danger" : "primary"}`} type="submit" disabled={pending || (mode === "role" && roleId === user.role)}>{!pending && (adding ? <Plus size={16} /> : <Check size={16} />)}{pending ? "Saving…" : action}</button>}
+      </div>
+    </form>
+  </Modal>;
+}
+
+export function RoleManager({ roles, users, currentUser, close, saved }: { roles: AccessRole[]; users: StaffAccount[]; currentUser: AdminUser; close: () => void; saved: () => void }) {
+  const [selected, setSelected] = useState<AccessRole | "new">();
+  const [inspecting, setInspecting] = useState<string>();
+  const [updates, setUpdates] = useState<AccessRole[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [checked, setChecked] = useState<Permission[]>([]);
+  const editing = selected && selected !== "new" ? selected : undefined;
+  // Show saved responses immediately while the server refresh completes.
+  const displayed = [...roles.filter((role) => !updates.some((updated) => updated.id === role.id)), ...updates];
+  const viewed = displayed.find((role) => role.id === inspecting);
+  const importAvailable = ["certificates.manage", "centres.manage", "memberships.manage"].some((id) => checked.includes(id as Permission));
+
+  function openEditor(role: AccessRole | "new") {
+    setSelected(role);
+    setChecked(role === "new" ? [] : role.permissions);
+    setError("");
+    setInspecting(undefined);
+  }
+
+  function toggle(permission: Permission) {
+    let next = checked.includes(permission) ? checked.filter((value) => value !== permission) : [...checked, permission];
+    if (!["certificates.manage", "centres.manage", "memberships.manage"].some((id) => next.includes(id as Permission))) next = next.filter((value) => value !== "import.run");
+    setChecked(next);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = new FormData(event.currentTarget);
+    setPending(true);
+    setError("");
+    try {
+      const { role } = await adminMutation<{ role: AccessRole }>("roles", {
+        ...(editing ? { id: editing.id, expected: { name: editing.name, description: editing.description, permissions: editing.permissions } } : {}),
+        name: form.get("name"), description: form.get("description"), permissions: checked,
+      }, editing ? "PATCH" : "POST");
+      setUpdates((previous) => [...previous.filter((item) => item.id !== role.id), role]);
+      setSelected(undefined);
+      setInspecting(role.id);
+      notifyResult(editing ? "Role updated. Assigned users will need to sign in again." : "Custom role created.");
+      saved();
+    } catch (cause) {
+      notifyError(setError, cause instanceof Error ? cause.message : "The role could not be saved.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <Modal title={selected ? editing ? "Edit custom role" : "Create a role" : "Roles & permissions"}
+    subtitle={selected ? "Choose the additional access this role provides." : "Review predefined roles or create a custom set of permissions."}
+    className="user-dialog user-role-dialog" icon={<span className="user-dialog-icon"><ShieldCheck size={20} /></span>} close={() => { if (!pending) close(); }}>
+    {selected ? <form className="user-dialog-form" onSubmit={submit}>
+      <div className="user-dialog-body" aria-busy={pending}>
+        <div className="form-grid user-form-fields">
+          <label htmlFor="role-name"><span>Role name <em aria-hidden="true">*</em></span><input id="role-name" name="name" defaultValue={editing?.name} maxLength={60} placeholder="e.g. Certificate manager" required disabled={pending} /></label>
+          <label htmlFor="role-description">Description (optional)<textarea id="role-description" name="description" defaultValue={editing?.description} maxLength={240} rows={2} placeholder="Describe what this role is responsible for" disabled={pending} /></label>
+        </div>
+        <div className="user-baseline"><ShieldCheck size={17} /><div><strong>Included in every role</strong><p>View the overview, certificates, learning centres, memberships and programmes.</p></div></div>
+        <fieldset className="user-permissions" disabled={pending}><legend>Additional permissions</legend>
+          {permissionOptions.map(({ id, label, detail }) => <label key={id} className={id === "import.run" && !importAvailable ? "permission-disabled" : ""}>
+            <input type="checkbox" checked={checked.includes(id)} onChange={() => toggle(id)} disabled={id === "import.run" && !importAvailable} />
+            <span><strong>{label}</strong><small>{detail}{id === "import.run" && !importAvailable ? " Select a register above first." : ""}</small></span>
+          </label>)}
+        </fieldset>
+        {checked.includes("users.manage") && <div className="user-dialog-notice"><Info size={15} /><p>User management allows granting full access to any account.</p></div>}
+        {editing && <p className="user-field-hint">Saving changes applies to all {users.filter((user) => user.role === editing.id).length} assigned users and ends their active sessions.</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </div>
+      <div className="modal-footer"><button type="button" className="button secondary" disabled={pending} onClick={() => setSelected(undefined)}><ArrowLeft size={15} /> Back</button><button className="button primary" disabled={pending}><Check size={16} />{pending ? "Saving…" : editing ? "Save role" : "Create role"}</button></div>
+    </form> : <>
+      <div className="user-dialog-body">
+        <div className="user-role-list">{displayed.map((role) => <div className={`user-role-card${inspecting === role.id ? " is-selected" : ""}`} key={role.id}>
+          <button className="user-role-summary" type="button" aria-expanded={inspecting === role.id} onClick={() => setInspecting(inspecting === role.id ? undefined : role.id)}><span className="user-dialog-icon"><ShieldCheck size={18} /></span><span><strong>{role.name}<small>{role.builtin ? "Predefined" : "Custom"}</small></strong><span>{users.filter((user) => user.role === role.id).length} assigned users · {role.permissions.length ? `${role.permissions.length} additional permissions` : "Read-only access"}</span></span><ChevronDown size={15} aria-hidden="true" /></button>
+          {!role.builtin && <button className="icon-button" type="button" aria-label={`Edit ${role.name} role`} title={currentUser.role === role.id ? "You cannot edit your own assigned role." : "Edit custom role"} disabled={currentUser.role === role.id} onClick={() => openEditor(role)}><Pencil /></button>}
+        </div>)}</div>
+        {viewed && <AccessPreview role={viewed} />}
+        <p className="user-field-hint"><LockKeyhole size={13} /> Predefined roles are fixed. Create a custom role to choose different permissions.</p>
+      </div>
+      <div className="modal-footer"><button className="button secondary" type="button" onClick={close}>Done</button><button className="button primary" type="button" onClick={() => openEditor("new")}><Plus size={16} /> Create role</button></div>
+    </>}
+  </Modal>;
+}

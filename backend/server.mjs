@@ -3,7 +3,8 @@ import "./env.mjs";
 import { closeRegisterPool } from "./register.mjs";
 import { verify } from "./verification.mjs";
 import { authorizeAdmin, dashboardDetails, readAdminRoute } from "./admin-register.mjs";
-import { changeStaffStatus, createStaff, listUsers, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
+import { changeStaffStatus, createStaff, listUsers, saveRole, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
+import { hasPermission } from "./admin-permissions.mjs";
 import { InputError, readAudit } from "./admin-data.mjs";
 import { importRegisterBatch, readEditor, writeRegister } from "./admin-workflows.mjs";
 
@@ -34,7 +35,9 @@ function send(response, status, body, headers) {
   response.end(typeof body === "string" ? body : JSON.stringify(body));
 }
 
-const adminOnly = { audit: ["GET"], dashboard: ["GET"], users: ["GET", "POST", "PATCH"], manage: ["GET", "POST"], import: ["POST"] };
+const adminOnly = { audit: ["GET"], dashboard: ["GET"], users: ["GET", "POST", "PATCH"], roles: ["POST", "PATCH"], manage: ["GET", "POST"], import: ["POST"] };
+const operationPermissions = { audit: "audit.read", dashboard: "dashboard.read", users: "users.manage", roles: "users.manage", import: "import.run" };
+const forbidden = () => ({ status: 403, body: { error: "Your role does not allow this operation." } });
 
 async function handleAdmin(request) {
   const url = new URL(request.url, "http://localhost");
@@ -55,11 +58,12 @@ async function handleAdmin(request) {
     if (!user) return { status: 401, body: { error: "Sign in to continue." } };
     if (sessionRoute) return { status: 200, body: { user } };
     if (!privileged) return readAdminRoute(url, user);
-    if (user.role !== "admin") return { status: 403, body: { error: "Administrator access is required." } };
+    if (resource !== "manage" && !hasPermission(user, operationPermissions[resource])) return forbidden();
     if (method === "GET") {
       if (resource === "users") return listUsers();
       if (resource === "audit") return readAudit(url);
       if (resource === "dashboard") return dashboardDetails(url);
+      if (!hasPermission(user, `${url.searchParams.get("register")}.manage`)) return forbidden();
       return readEditor(url);
     }
   }
@@ -75,8 +79,15 @@ async function handleAdmin(request) {
     return { status: 400, body: { error: "Enter a valid request." } };
   }
   if (sessionRoute) return signIn(body);
-  if (resource === "manage") return writeRegister(body, user.email);
-  if (resource === "import") return importRegisterBatch(body, user.email);
+  if (resource === "manage") {
+    if (!hasPermission(user, `${body.register}.manage`)) return forbidden();
+    return writeRegister(body, user.email);
+  }
+  if (resource === "import") {
+    if (!hasPermission(user, `${body.register ?? "certificates"}.manage`)) return forbidden();
+    return importRegisterBatch(body, user.email);
+  }
+  if (resource === "roles") return saveRole(body, user.email, method === "PATCH");
   return method === "PATCH" ? changeStaffStatus(body, user.email) : createStaff(body, user.email);
 }
 

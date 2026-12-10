@@ -1,7 +1,8 @@
 import type { AdminRecord, Register } from "./admin";
+import type { Permission } from "./access";
 
-export type AdminUser = { email: string; role: "admin" | "staff" };
-export type StaffAccount = AdminUser & { active: boolean; lastSignIn: string | null };
+export type AdminUser = { email: string; role: string; roleName?: string; permissions?: Permission[] };
+export type StaffAccount = AdminUser & { active: boolean; lastSignIn: string | null; protected?: boolean };
 export type LiveRegister = Exclude<Register, "reports">;
 export type VerificationType = "cert" | "centre" | "member";
 

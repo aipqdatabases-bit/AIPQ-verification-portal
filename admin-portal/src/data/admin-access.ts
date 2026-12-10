@@ -20,8 +20,9 @@ export function adminConfig() {
   if ((!secure && !local) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
 
   const previewSession = process.env.AIPQ_UI_PREVIEW_SESSION;
+  const previewPort = process.env.AIPQ_UI_PREVIEW_PORT || "3002";
   const preview = process.env.NODE_ENV === "development" && process.env.AIPQ_UI_PREVIEW === "true"
-    && local && url.origin === "http://127.0.0.1:3002" && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(apiUrl)
+    && local && /^\d{4,5}$/.test(previewPort) && url.origin === `http://127.0.0.1:${previewPort}` && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(apiUrl)
     && isAdminToken(previewSession);
 
   return {

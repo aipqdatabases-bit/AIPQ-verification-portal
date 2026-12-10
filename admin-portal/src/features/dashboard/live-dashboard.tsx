@@ -1,5 +1,7 @@
 import { OperationNotice } from "@/components/operation-notice";
 import { readLive } from "@/data/live-server";
+import { hasPermission } from "@/domain/access";
+import type { AdminUser } from "@/domain/live";
 import { isLiveRegister, type DashboardDetails, type DashboardPeriod, type EditorData, type OverviewResult } from "@/domain/live";
 import { LiveIssueCertificateDialog } from "@/features/registers/issue-certificate-dialog";
 import { OverviewView, type OverviewActivityRow, type OverviewQuickAction } from "./overview-view";
@@ -45,22 +47,23 @@ function activityHref(register: string, action: string, target: string) {
 }
 
 export async function LiveDashboard({
-  isAdmin,
+  user,
   period,
   issue,
   periodChanged,
 }: {
-  isAdmin: boolean;
+  user: AdminUser;
   period: DashboardPeriod;
   issue: boolean;
   periodChanged: boolean;
 }) {
-  const showIssueDialog = isAdmin && issue;
+  const reports = hasPermission(user, "dashboard.read");
+  const showIssueDialog = hasPermission(user, "certificates.manage") && issue;
   const overviewHref = period === "6m" ? "/" : `/?period=${period}`;
   const issueHref = `${overviewHref}${overviewHref.includes("?") ? "&" : "?"}issue=1`;
   const [{ data: overview }, details, editor] = await Promise.all([
     readLive<OverviewResult>("overview"),
-    isAdmin ? readLive<DashboardDetails>("dashboard", new URLSearchParams({ period })) : null,
+    reports ? readLive<DashboardDetails>("dashboard", new URLSearchParams({ period })) : null,
     showIssueDialog ? readLive<EditorData>("manage", new URLSearchParams({ register: "certificates" })) : null,
   ]);
 
@@ -81,17 +84,17 @@ export async function LiveDashboard({
       ? (overview.totals.centres.suspended ?? 0)
       : null;
 
-  const quickActions: OverviewQuickAction[] = isAdmin
-    ? [
-        { label: "Issue Certificate", href: issueHref, icon: "certificate", primary: true, scroll: false },
-        { label: "Add Learning Centre", href: "/centres?new=1", icon: "centre" },
-        { label: "Add Membership", href: "/memberships?new=1", icon: "membership" },
-      ]
-    : [
-        { label: "Browse Certificates", href: "/certificates", icon: "certificate", primary: true },
-        { label: "Browse Learning Centres", href: "/centres", icon: "centre" },
-        { label: "Browse Memberships", href: "/memberships", icon: "membership" },
-      ];
+  const quickActions: OverviewQuickAction[] = [
+    hasPermission(user, "certificates.manage")
+      ? { label: "Issue Certificate", href: issueHref, icon: "certificate", primary: true, scroll: false }
+      : { label: "Browse Certificates", href: "/certificates", icon: "certificate", primary: true },
+    hasPermission(user, "centres.manage")
+      ? { label: "Add Learning Centre", href: "/centres?new=1", icon: "centre" }
+      : { label: "Browse Learning Centres", href: "/centres", icon: "centre" },
+    hasPermission(user, "memberships.manage")
+      ? { label: "Add Membership", href: "/memberships?new=1", icon: "membership" }
+      : { label: "Browse Memberships", href: "/memberships", icon: "membership" },
+  ];
 
   const recentActivity: OverviewActivityRow[] | null = Array.isArray(stats?.recentActivity)
     ? stats.recentActivity.slice(0, 6).map(({ sequence, event, targetName }) => ({
@@ -102,7 +105,7 @@ export async function LiveDashboard({
         targetName,
         actor: event.actor,
         at: event.at,
-        href: activityHref(event.register, event.action, event.target),
+        href: event.register === "users" && !hasPermission(user, "users.manage") ? null : activityHref(event.register, event.action, event.target),
       }))
     : null;
 
@@ -111,7 +114,7 @@ export async function LiveDashboard({
     : null;
 
   return <>
-    {isAdmin && periodChanged && <OperationNotice key={period} successful={Boolean(stats)}
+    {reports && periodChanged && <OperationNotice key={period} successful={Boolean(stats)}
       message={stats ? "Reporting period updated." : "The report could not be loaded."} />}
     <OverviewView
       data={{
@@ -144,7 +147,7 @@ export async function LiveDashboard({
           : null,
         recentActivity,
         quickActions,
-        canViewAudit: isAdmin,
+        canViewAudit: hasPermission(user, "audit.read"),
         renderedAt,
       }}
     />

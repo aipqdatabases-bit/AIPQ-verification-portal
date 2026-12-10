@@ -11,6 +11,7 @@ import { Bell, Calendar, Check, ChevronDown, ChevronRight, CircleHelp, CreditCar
 import type { Register, Section } from "@/domain/admin";
 import { isLiveRegister, statusLabel, type AdminUser, type SearchResult } from "@/domain/live";
 import { canView, registers, staff } from "@/domain/registers";
+import { canAccessOperation } from "@/domain/access";
 import { adminRepository } from "@/data/browser-repository";
 import { useAdmin } from "@/data/use-admin";
 import { navigation, navigationGroups } from "./navigation";
@@ -114,7 +115,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
     setPopover(null);
   }
   const accountLabel = live
-    ? (access.user.role === "admin" ? "AIPQ Admin" : "AIPQ Staff")
+    ? (access.user.roleName ?? (access.user.role === "admin" ? "Administrator" : "Staff"))
     : current.name;
   const accountInitial = live
     ? (access.user.role === "admin" ? "A" : access.user.email.charAt(0).toUpperCase())
@@ -181,7 +182,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
           {navLink("overview")}
           {navigationGroups.map(({ label, sections }) => {
             const visible = sections.filter((section) =>
-              live ? isLiveRegister(section) || (access.user.role === "admin" && ["team", "audit", "bulk-import"].includes(section))
+              live ? isLiveRegister(section) || canAccessOperation(access.user, section)
                 : canView(workspace.role, section));
             return visible.length > 0 && (
               <SidebarGroup label={label} key={label}>{visible.map(navLink)}</SidebarGroup>
@@ -277,7 +278,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
                   <div className="topbar-account-info">
                     <strong>{accountLabel}</strong>
                     <span>{access.user.email}</span>
-                    <small>{access.user.role === "admin" ? "Administrator" : "Staff member"}</small>
+                    <small>{access.user.roleName ?? (access.user.role === "admin" ? "Administrator" : "Staff member")}</small>
                   </div>
                   <button
                     type="button"
@@ -301,7 +302,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
             : <div className="panel empty-state"><h1>Access restricted</h1><p>This section is unavailable for your demo role.</p><Link href="/" className="button secondary">Back to overview</Link></div>}
         </main>
         {(!live || access.user.role !== "admin") && <footer className="workspace-footer">
-          <CircleHelp size={15} /> {live ? "Live registers are read-only." : "Changes are saved in this browser using demo data."}
+          <CircleHelp size={15} /> {live ? "Your assigned role controls the actions available in this workspace." : "Changes are saved in this browser using demo data."}
         </footer>}
       </div>
       {dialog === "search" && (

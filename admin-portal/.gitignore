@@ -1,5 +1,6 @@
 /.next/
 /.next-ui-preview/
+/.next-ui-preview-*/
 /out/
 /next-env.d.ts
 /*.tsbuildinfo

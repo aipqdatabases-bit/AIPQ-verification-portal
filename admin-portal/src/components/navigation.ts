@@ -12,7 +12,7 @@ export const navigation = {
   reports: { title: "Fraud reports", icon: ShieldAlert },
   "bulk-import": { title: "Bulk import", icon: FileUp },
   audit: { title: "Audit log", icon: ClipboardList },
-  team: { title: "Users & roles", icon: UserRoundCog },
+  team: { title: "User management", icon: UserRoundCog },
 };
 
 export const navigationGroups: { label: string; sections: Section[] }[] = [

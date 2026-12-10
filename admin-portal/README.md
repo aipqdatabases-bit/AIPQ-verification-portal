@@ -39,6 +39,18 @@ Open [127.0.0.1:3002](http://127.0.0.1:3002). The preview renders the same admin
 
 The command starts the standard admin backend with a fresh in-memory database and sample records. Edits, imports, and account changes apply to that database and reset when you restart the preview.
 
+Set `AIPQ_UI_PREVIEW_PORT` to run a second isolated preview on another port (for example, `3003`). It uses a separate Next.js development output directory.
+
+### User management
+
+Open **User management** (`/team`) to search and filter accounts, export the filtered user list, and add, view or edit users in dialogs. Use the role button in a table row to select a role and preview its access. Accounts use the existing email, password, active status and last sign-in fields; new accounts are active immediately.
+
+**Roles & permissions** contains the predefined Administrator and Staff roles and lets permitted users create or edit custom roles. Every role retains Staff's read access to the overview and registers. Custom permissions add management for selected registers, imports into those registers, dashboard reports, audit access, or user and role management. User management permission includes the ability to grant full access. Permissions are enforced by the backend on each request.
+
+The primary administrator and the signed-in account cannot be changed here. Changing a user's role, email or password, deactivating them, or editing their custom role ends their active sessions. Role and user changes are recorded in the audit log. Predefined roles cannot be edited.
+
+Apply backend migration `008_user_roles.sql` with `npm run db:migrate` before running the updated backend. Run `npm --prefix admin-portal run test:users` from the repository root to verify the account and permission flows against an isolated in-memory PostgreSQL database.
+
 ## Live verification
 
 The certificate detail page can open the current result on the public verification portal or download a QR code. Set `VERIFICATION_PORTAL_URL` to the public Next.js portal origin at runtime. If omitted, the portal uses `NEXT_PUBLIC_VERIFICATION_PORTAL_URL`.

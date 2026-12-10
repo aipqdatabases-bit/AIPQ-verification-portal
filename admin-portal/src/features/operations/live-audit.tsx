@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ExportCsvButton } from "./export-csv-button";
+import { ExportButton } from "./export-csv-button";
 import { AuditIntegrityCheck } from "./audit-integrity-check";
 import { OperationNotice } from "@/components/operation-notice";
 import { PageHeading } from "@/components/ui";
@@ -28,7 +28,7 @@ export async function LiveAudit({ filters }: { filters: Record<string, string | 
   return (
     <>
       <PageHeading title="Audit log" description="Review staff activity and changes to the live registers." actions={<>
-        <ExportCsvButton href={`/api/admin/audit?${params}&export=1`} filename="aipq-audit.csv" />
+        <ExportButton href={`/api/admin/audit?${params}&export=1`} filename="aipq-audit.csv" />
         <AuditIntegrityCheck />
       </>} />
       {integrity && <p className={integrity.data?.valid ? "feedback-success" : "form-error"} role="status">

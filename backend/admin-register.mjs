@@ -3,6 +3,7 @@ import { validSecret } from "./admin-accounts.mjs";
 import { findRecord, registerPool } from "./register.mjs";
 import { csvReply, reply } from "./admin-data.mjs";
 import { findProgramme } from "./programmes.mjs";
+import { hasPermission } from "./admin-permissions.mjs";
 
 // All SQL identifiers below are fixed application constants. Search and record IDs are parameters.
 const registers = new Map(Object.entries({
@@ -60,7 +61,7 @@ const upcomingRenewals = `status = 'approved' AND ${validThroughIso} BETWEEN cur
 const overdueApprovals = `status = 'approved' AND ${validThroughIso} < current_date::text`;
 const outstandingPayments = "payment_status IN ('due', 'overdue')";
 
-async function readPage(key, q, status, page, limit, filters = {}, { exporting = false, includeLearnerDetails = false } = {}) {
+async function readPage(key, q, status, page, limit, filters = {}, { exporting = false, workbook = false, includeLearnerDetails = false } = {}) {
   const register = registers.get(key);
   const source = register ? `aipq.${register.table}` : `(${catalogue}) AS catalogue`;
   const { reference, name, summary, date, order } = register ?? {
@@ -89,6 +90,14 @@ async function readPage(key, q, status, page, limit, filters = {}, { exporting =
     OR strpos(lower(${name}), lower($1)) > 0 OR strpos(lower(${summary}), lower($1)) > 0
     ${key === "certificates" ? "OR strpos(lower(learner_reference), lower($1)) > 0" : ""})`;
   const db = registerPool();
+  if (workbook) {
+    const { rows } = await db.query(`SELECT reference_number AS reference, learner_name AS name,
+      qualification_name AS qualification, issue_date::text AS date, overall_result AS "overallResult",
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', subject_name, 'grade', grade) ORDER BY display_order), '[]')
+        FROM aipq.transcript_subjects WHERE certificate_reference = reference_number) AS subjects
+      FROM ${source} WHERE ${where} ORDER BY ${order}`, values);
+    return reply(200, { certificates: rows });
+  }
   if (exporting) {
     const projections = {
       certificates: `reference_number, learner_name, qualification_code, COALESCE(centre_id, delivery_centre),
@@ -147,9 +156,11 @@ export async function readAdminRoute(url, actor) {
     return reply(400, { error: "Check the register filters and try again." });
   }
   if (exporting) {
-    if (actor.role !== "admin") return reply(403, { error: "Administrator access is required." });
+    if (!hasPermission(actor, `${key}.manage`)) return reply(403, { error: "Your role does not allow exporting this register." });
     if (!registers.has(key)) return reply(400, { error: "Choose a register to export." });
-    return readPage(key, q, status, page, limit, filters, { exporting: true });
+    return readPage(key, q, status, page, limit, filters, {
+      exporting: true, workbook: key === "certificates" && url.searchParams.get("format") === "xlsx",
+    });
   }
 
   if (key === "overview") return reply(200, { totals: await readOverview() });
@@ -169,7 +180,7 @@ export async function readAdminRoute(url, actor) {
     const record = await findProgramme(registerPool(), reference);
     return record ? reply(200, { record }) : reply(404, { error: "Record not found." });
   }
-  return reply(200, await readPage(key, q, status, page, limit, filters, { includeLearnerDetails: actor.role === "admin" }));
+  return reply(200, await readPage(key, q, status, page, limit, filters, { includeLearnerDetails: hasPermission(actor, `${key}.manage`) }));
 }
 
 export async function dashboardDetails(url) {

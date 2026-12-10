@@ -6,7 +6,7 @@ const manageFeedback: Record<string, string> = {
   status: "Status updated.", level: "Membership level added.", "level-edit": "Membership level updated.",
 };
 
-export async function adminMutation<T>(resource: "manage" | "import" | "users", data: unknown, method = "POST"): Promise<T> {
+export async function adminMutation<T>(resource: "manage" | "import" | "users" | "roles", data: unknown, method = "POST"): Promise<T> {
   const response = await fetch(`/api/admin/${resource}`, {
     method,
     headers: { "Content-Type": "application/json" },

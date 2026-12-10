@@ -1,127 +1,106 @@
 "use client";
 
-import { PaginatedTable } from "@/components/paginated-table";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { notifyError, notifyResult } from "@/components/admin-feedback";
-import toast from "react-hot-toast";
-import { UserRoundPlus } from "lucide-react";
+import { Check, ChevronDown, Download, Eye, LockKeyhole, Pencil, Plus, Search, ShieldCheck, UserRoundCheck, Users } from "lucide-react";
 import { PageHeading } from "@/components/ui";
+import { PaginatedTable } from "@/components/paginated-table";
+import type { AccessRole } from "@/domain/access";
 import type { AdminUser, StaffAccount } from "@/domain/live";
-import { adminMutation } from "@/data/admin-requests";
+import { downloadCsv } from "./csv";
+import { RoleManager, UserDialog, type UserDialogState } from "./user-management-dialogs";
+import { AccountStatus, lastSignInLabel } from "./user-access-preview";
 
-export function LiveTeam({ users }: { users?: StaffAccount[] }) {
+const emptyFilters = { query: "", role: "", status: "" };
+
+export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]; roles?: AccessRole[]; currentUser: AdminUser }) {
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [changing, setChanging] = useState<StaffAccount>();
-  const [statusError, setStatusError] = useState("");
-  const [statusPending, setStatusPending] = useState(false);
+  const [draft, setDraft] = useState(emptyFilters);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [dialog, setDialog] = useState<UserDialogState>();
+  const [managingRoles, setManagingRoles] = useState(false);
+  const available = Boolean(users && roles);
+  const accounts = users ?? [];
+  const definitions = roles ?? [];
+  const roleName = (id: string) => definitions.find((role) => role.id === id)?.name ?? id;
+  const filtered = accounts.filter((user) => user.email.toLowerCase().includes(filters.query.trim().toLowerCase())
+    && (!filters.role || filters.role === user.role)
+    && (!filters.status || (filters.status === "active") === user.active));
+  const hasFilters = Object.values(filters).some(Boolean);
+  const stats = [
+    { label: "Total users", value: accounts.length, caption: "Registered accounts", icon: Users },
+    { label: "Active users", value: accounts.filter((user) => user.active).length, caption: "Access enabled", icon: Check },
+    { label: "Inactive users", value: accounts.filter((user) => !user.active).length, caption: "Access disabled", icon: LockKeyhole },
+    { label: "Available roles", value: definitions.length, caption: "Predefined & custom", icon: ShieldCheck },
+  ];
 
-  async function changeStatus(event: FormEvent<HTMLFormElement>) {
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!changing || statusPending) return;
-    setStatusPending(true);
-    setStatusError("");
-    try {
-      await adminMutation("users", { email: changing.email, active: !changing.active }, "PATCH");
-      notifyResult(changing.active ? "Staff account deactivated." : "Staff account reactivated.");
-      setChanging(undefined);
-      router.refresh();
-    } catch (cause) {
-      notifyError(setStatusError, cause instanceof Error ? cause.message : "The account status could not be changed.");
-    } finally {
-      setStatusPending(false);
-    }
+    setFilters(draft);
   }
 
-  async function addUser(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending || !users) return;
-    const element = event.currentTarget;
-    const form = new FormData(element);
-    setError("");
-    setPending(true);
-    try {
-      const response = await fetch("/api/admin/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
-      });
-      if (response.status === 401) {
-        window.location.replace("/login");
-        return;
-      }
-      const { user, error } = await response.json() as { user?: AdminUser; error?: string };
-      if (!response.ok || !user) {
-        notifyError(setError, error ?? "Could not add the user. Try again.");
-        return;
-      }
-      element.reset();
-      toast.success(`Account created for ${user.email}.`);
-      router.refresh();
-    } catch {
-      notifyError(setError, "Could not add the user. Try again.");
-    } finally {
-      setPending(false);
-    }
+  function exportUsers() {
+    downloadCsv("aipq-users.csv", [
+      ["Email address", "Assigned role", "Status", "Last sign-in (UTC)"],
+      ...filtered.map((user) => [user.email, roleName(user.role), user.active ? "Active" : "Inactive", user.lastSignIn ?? ""]),
+    ]);
   }
 
-  return (
-    <>
-      <PageHeading title="Users & roles" description="Manage access to the administration console." />
-      {users ? (
-        <div className="team-grid">
-          <section className="panel" aria-labelledby="team-accounts">
-            <div className="panel-heading"><h2 id="team-accounts">Accounts</h2></div>
-            <PaginatedTable header={<thead><tr><th scope="col">Email address</th><th scope="col">Role</th><th scope="col">Last sign-in (UTC)</th>
-                  <th scope="col">Status</th><th scope="col">Actions</th></tr></thead>}
-          rows={users.map((user) => (
-                  <tr key={user.email}><td>{user.email}</td><td>{user.role === "admin" ? "Administrator" : "Staff"}</td>
-                    <td className="nowrap">{user.lastSignIn?.slice(0, 16).replace("T", " ") ?? "—"}</td>
-                    <td>{user.active ? "Active" : "Inactive"}</td>
-                    <td>{user.role === "staff" && <button className="button secondary" type="button" disabled={statusPending}
-                      onClick={() => { setChanging(user); setStatusError(""); }}>{user.active ? "Deactivate" : "Reactivate"}</button>}</td>
-                  </tr>
-                ))} />
-            {changing && <form className="modal-body admin-editor-form" method="post" onSubmit={changeStatus}>
-              <p>{changing.active ? "Deactivate" : "Reactivate"} <strong>{changing.email}</strong>?
-                {changing.active && " Any active sessions will end."}
-              </p>
-              {statusError && <p className="form-error" role="alert">{statusError}</p>}
-              <div className="page-actions">
-                <button className="button primary" type="submit" disabled={statusPending}>{changing.active ? "Confirm deactivation" : "Confirm reactivation"}</button>
-                <button className="button secondary" type="button" disabled={statusPending} onClick={() => setChanging(undefined)}>Cancel</button>
-              </div>
-            </form>}
-          </section>
-          <section className="panel" aria-labelledby="team-add-user">
-            <div className="panel-heading"><div>
-              <h2 id="team-add-user">Add user</h2>
-              <p>Staff can browse the live registers and view record details.</p>
-            </div></div>
-            <form className="account-form team-form" method="post" onSubmit={addUser}>
-              <label htmlFor="staff-email">Email address</label>
-              <input id="staff-email" name="email" type="email" autoComplete="off" maxLength={254} disabled={pending} required />
-              <label htmlFor="staff-password">Initial password</label>
-              <input id="staff-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={256}
-                aria-describedby="staff-password-hint" disabled={pending} required />
-              <p id="staff-password-hint" className="muted">Use 15 to 128 characters and share the password privately.</p>
-              {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="button primary" type="submit" disabled={pending}>
-                <UserRoundPlus size={17} aria-hidden="true" /> {pending ? "Adding…" : "Add user"}
-              </button>
-            </form>
-          </section>
-        </div>
-      ) : <div className="panel empty-state" role="alert"><p>Accounts are temporarily unavailable. Refresh to try again.</p></div>}
-      <section className="panel recent-panel">
-        <div className="panel-heading"><h2>Workspace permissions</h2></div>
-        <dl className="modal-body admin-private-details">
-          <div><dt>Administrator</dt><dd>Manage certificates, programmes, centres, memberships, CSV operations, the audit log, and staff accounts.</dd></div>
-          <div><dt>Staff</dt><dd>Browse the live registers and view record details.</dd></div>
-        </dl>
-      </section>
-    </>
-  );
+  return <>
+    <PageHeading title="User management" description="Manage system users, assigned roles and access permissions." actions={<>
+      <button className="button primary" disabled={!available} onClick={() => setDialog({ mode: "add" })}><Plus size={17} /> Add user</button>
+      <button className="button secondary" disabled={!available || !filtered.length} onClick={exportUsers}><Download size={16} /> Export CSV</button>
+    </>} />
+    <div className="user-stats" aria-label="User overview">
+      {stats.map(({ label, value, caption, icon: Icon }) => <section className="panel user-stat" key={label} aria-label={label}>
+        <div><p>{label}</p><strong>{available ? String(value).padStart(2, "0") : "—"}</strong><small>{caption}</small></div>
+        <span className="user-stat-icon"><Icon size={19} strokeWidth={1.5} aria-hidden="true" /></span>
+      </section>)}
+    </div>
+    <section className="panel user-register" aria-labelledby="all-users-title">
+      <div className="panel-heading">
+        <div><h2 id="all-users-title">All users <span className="user-count">{accounts.length}</span></h2><p>Manage registered accounts and system access.</p></div>
+        <button className="user-roles-link" disabled={!available} onClick={() => setManagingRoles(true)}><ShieldCheck size={17} /> Roles & permissions</button>
+      </div>
+      <form className="user-filters" onSubmit={applyFilters}>
+        <label className="search-box"><Search size={16} aria-hidden="true" /><input aria-label="Search users by email" placeholder="Search by email address" value={draft.query} maxLength={254} onChange={(event) => setDraft({ ...draft, query: event.target.value })} /></label>
+        <select aria-label="Filter by role" value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })}>
+          <option value="">All roles</option>{definitions.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+        </select>
+        <select aria-label="Filter by status" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}>
+          <option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
+        </select>
+        <button className="button primary" disabled={!available}>Apply filters</button>
+        {hasFilters && <button className="user-clear" type="button" onClick={() => { setDraft(emptyFilters); setFilters(emptyFilters); }}>Clear</button>}
+      </form>
+      {!available ? <div className="empty-state" role="alert"><h2>Accounts are temporarily unavailable</h2><p>Refresh to load users and roles again.</p><button className="button secondary" onClick={() => router.refresh()}>Try again</button></div>
+        : filtered.length ? <PaginatedTable key={JSON.stringify(filters)} header={<thead><tr>
+          <th scope="col">User</th><th scope="col">Assigned role</th><th scope="col">Status</th><th scope="col">Last sign-in (UTC)</th><th scope="col">Actions</th>
+        </tr></thead>} rows={filtered.map((user, index) => {
+          const own = user.email === currentUser.email;
+          const protectedAccount = own || user.protected;
+          const lockReason = own ? "Your account is protected from changes here." : "The primary administrator is protected.";
+          const initials = user.email.split("@")[0].split(/[._-]/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+          return <tr key={user.email}>
+            <td><div className="user-identity"><span className={`avatar user-avatar user-avatar-${index % 4}`} aria-hidden="true">{initials}</span>
+              <div><strong>{user.email}</strong><small>{own ? "Your account" : user.protected ? "Primary administrator" : "System account"}</small></div>
+            </div></td>
+            <td><button className="user-role-trigger" onClick={() => setDialog({ mode: "role", user })} aria-label={`Assign role for ${user.email}`} aria-haspopup="dialog" disabled={protectedAccount} title={protectedAccount ? lockReason : "Assign a role and review access"}>
+              <ShieldCheck size={14} aria-hidden="true" /><span>{roleName(user.role)}</span>{protectedAccount ? <LockKeyhole size={12} /> : <ChevronDown size={13} />}
+            </button></td>
+            <td><AccountStatus active={user.active} /></td>
+            <td className="user-last-sign-in">{lastSignInLabel(user.lastSignIn)}</td>
+            <td><div className="user-row-actions">
+              <button className="icon-button" aria-label={`View ${user.email}`} title="View user" onClick={() => setDialog({ mode: "view", user })}><Eye /></button>
+              <button className="icon-button" aria-label={`Edit ${user.email}`} title={protectedAccount ? lockReason : "Edit user"} disabled={protectedAccount} onClick={() => setDialog({ mode: "edit", user })}><Pencil /></button>
+              <button className="icon-button" aria-label={`${user.active ? "Deactivate" : "Reactivate"} ${user.email}`} title={protectedAccount ? lockReason : user.active ? "Deactivate user" : "Reactivate user"} disabled={protectedAccount} onClick={() => setDialog({ mode: "status", user })}>{user.active ? <LockKeyhole /> : <UserRoundCheck />}</button>
+            </div></td>
+          </tr>;
+        })} /> : <div className="empty-state"><Search size={26} aria-hidden="true" /><h2>No users found</h2><p>Try a different email address or clear your filters.</p></div>}
+      {available && <div className="user-register-footer"><span role="status">{filtered.length} {filtered.length === 1 ? "user" : "users"}{hasFilters ? ` matching filters · ${accounts.length} total` : " in this workspace"}</span><span><ShieldCheck size={14} /> Access is controlled by assigned roles</span></div>}
+    </section>
+    <p className="user-page-note"><LockKeyhole size={14} /> Your own account and the primary administrator are protected from changes here.</p>
+    {dialog && <UserDialog state={dialog} roles={definitions} close={() => setDialog(undefined)} saved={() => { setDialog(undefined); router.refresh(); }} />}
+    {managingRoles && <RoleManager roles={definitions} users={accounts} currentUser={currentUser} close={() => setManagingRoles(false)} saved={() => router.refresh()} />}
+  </>;
 }

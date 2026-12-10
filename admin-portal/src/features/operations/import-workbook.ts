@@ -1,7 +1,7 @@
 import { parseCsv } from "./csv";
 
-const resultsColumns = ["#", "Certificate Number", "Student Name", "Certificate Name", "Subject", "Grade", "Date of Award"];
-const summaryColumns = ["#", "Certificate Number", "Student Name", "Certificate Name", "No. of Subjects", "Overall Result", "Date of Award"];
+import { addWorkbookSheet, certificateWorkbook, createWorkbook, excelContentType, resultsColumns, summaryColumns } from "./certificate-workbook";
+
 const centreColumns = ["Centre ID", "Centre Name", "City", "State", "Country", "Country Code", "Registrar Code", "Primary Contact", "Email", "Approved Programmes"];
 const memberColumns = ["Membership Number", "Full Name", "Membership Level / Tier", "Membership Title", "Designatory Letters", "Email", "Admission Route", "Approved Centre", "Programme", "Credential ID", "Activation Date", "Expiry Date", "Payment Status"];
 
@@ -145,38 +145,23 @@ export async function readImportWorkbook(file: File, register: ImportRegister) {
 }
 
 export async function importTemplate(register: ImportRegister) {
-  const { Workbook } = await import("exceljs");
-  const workbook = new Workbook();
-
-  function sheet(name: string, columns: string[], rows: (string | number)[][]) {
-    const worksheet = workbook.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
-    worksheet.addRows([columns, ...rows]);
-    worksheet.columns.forEach((column, index) => {
-      column.width = Math.min(48, Math.max(9, columns[index].length + 4, ...rows.map((row) => String(row[index] ?? "").length + 2)));
-    });
-    worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-    worksheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF10213A" } };
-    return worksheet;
-  }
-
   if (register === "certificates") {
-    const example = ["AIPQ/DEMO/2026/01", "Jamie Example", "Demo Certificate"];
-    const date = "18th October 2026";
-    const results = sheet("Results", resultsColumns, [
-      [1, ...example, "Introduction to Practice", "Pass", date],
-      [2, "", "", "", "Applied Practice", "Pass", ""],
-    ]);
-    for (const column of ["B", "C", "D", "G"]) results.mergeCells(`${column}2:${column}3`);
-    sheet("Certificate Summary", summaryColumns, [[1, ...example, 2, "Pass", date]]);
-  } else if (register === "centres") {
-    sheet("Learning Centres", centreColumns, [
+    const buffer = await certificateWorkbook([{
+      reference: "AIPQ/DEMO/2026/01", name: "Jamie Example", qualification: "Demo Certificate",
+      date: "2026-10-18", overallResult: "Pass",
+      subjects: [{ name: "Introduction to Practice", grade: "Pass" }, { name: "Applied Practice", grade: "Pass" }],
+    }]);
+    return new Blob([buffer], { type: excelContentType });
+  }
+  const workbook = await createWorkbook();
+  if (register === "centres") {
+    addWorkbookSheet(workbook, "Learning Centres", centreColumns, [
       ["", "Example Learning Centre", "Boston", "MA", "United States", "US", "", "Jamie Example", "centre@example.org", ""],
     ]);
   } else {
-    sheet("Memberships", memberColumns, [
+    addWorkbookSheet(workbook, "Memberships", memberColumns, [
       ["", "Jamie Example", "Associate Member", "", "", "member@example.org", "experience", "", "", "", "2026-10-18", "2027-10-18", "paid"],
     ]);
   }
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new Blob([new Uint8Array(buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  return new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())], { type: excelContentType });
 }

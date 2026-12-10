@@ -6,6 +6,8 @@ import { notifyError, notifyResult } from "@/components/admin-feedback";
 import { Download, FileUp, Trash2 } from "lucide-react";
 import { Modal, PageHeading } from "@/components/ui";
 import { adminMutation } from "@/data/admin-requests";
+import { hasPermission } from "@/domain/access";
+import type { AdminUser } from "@/domain/live";
 import { downloadImportFile } from "./csv";
 import { importRegisters, importTemplate, readImportCsv, readImportWorkbook, type BatchRow, type ImportRegister } from "./import-workbook";
 
@@ -47,8 +49,9 @@ const instructions = {
   memberships: "Use programme or experience for Admission Route and paid, due, overdue or waived for Payment Status. Leave Membership Number blank to generate one.",
 };
 
-export function LiveImport() {
-  const [register, setRegister] = useState<ImportRegister>("certificates");
+export function LiveImport({ user }: { user: AdminUser }) {
+  const allowedRegisters = (Object.keys(importRegisters) as ImportRegister[]).filter((key) => hasPermission(user, `${key}.manage`));
+  const [register, setRegister] = useState<ImportRegister>(allowedRegisters[0] ?? "certificates");
   const [source, setSource] = useState("");
   const [fileRows, setFileRows] = useState<BatchRow[]>();
   const [filename, setFilename] = useState("");
@@ -173,7 +176,7 @@ export function LiveImport() {
               setSource("");
               resetValidation();
             }}>
-              {Object.entries(importRegisters).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+              {allowedRegisters.map((value) => <option key={value} value={value}>{importRegisters[value].label}</option>)}
             </select>
           </label>
           <p className="muted">{instructions[register]} Replace the example records before uploading.</p>

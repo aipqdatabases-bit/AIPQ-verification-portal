@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { registerPool } from "./register.mjs";
 import { appendAudit, requireInput, transaction } from "./admin-data.mjs";
+import { permissions } from "./admin-permissions.mjs";
 
 const bootstrapEmail = "aipqdatabases@gmail.com";
 const sessionSeconds = 8 * 60 * 60;
@@ -118,8 +119,9 @@ export async function signIn(body) {
 export async function sessionUser(token) {
   if (!validSecret(token)) return null;
   const { rows: [user] } = await registerPool().query(`
-    SELECT users.email, users.role FROM aipq.admin_sessions AS sessions
+    SELECT users.email, users.role, roles.name AS "roleName", roles.permissions FROM aipq.admin_sessions AS sessions
     JOIN aipq.admin_users AS users ON users.id = sessions.user_id
+    JOIN aipq.admin_roles AS roles ON roles.id = users.role
     WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND users.active
   `, [digest(token)]);
   return user ?? null;
@@ -134,9 +136,13 @@ export async function signOut(token) {
 
 export async function listUsers() {
   const { rows } = await registerPool().query(`
-    SELECT email, role, active, last_sign_in AS "lastSignIn" FROM aipq.admin_users ORDER BY role, email
+    SELECT email, role, active, last_sign_in AS "lastSignIn", email = $1 AS protected
+    FROM aipq.admin_users ORDER BY created_at, email
+  `, [bootstrapEmail]);
+  const { rows: roles } = await registerPool().query(`
+    SELECT id, name, description, permissions, builtin FROM aipq.admin_roles ORDER BY builtin DESC, created_at, name
   `);
-  return reply(200, { users: rows });
+  return reply(200, { users: rows, roles });
 }
 
 export async function createStaff(body, actor) {
@@ -145,27 +151,88 @@ export async function createStaff(body, actor) {
   if (!validPassword(body?.password)) return reply(400, { error: "Use a password of 15 to 128 characters." });
   const passwordHash = await hashPassword(body.password);
   return transaction(async (client) => {
+    const role = body.role ?? "staff";
+    requireInput(typeof role === "string" && role.length <= 60, "Choose a valid role.");
+    const selected = await client.query("SELECT id FROM aipq.admin_roles WHERE id = $1", [role]);
+    requireInput(selected.rowCount, "Choose an existing role.");
     const { rows: [user] } = await client.query(`
-      INSERT INTO aipq.admin_users (id, email, role, password_hash) VALUES ($1, $2, 'staff', $3)
+      INSERT INTO aipq.admin_users (id, email, role, password_hash) VALUES ($1, $2, $4, $3)
       ON CONFLICT (email) DO NOTHING RETURNING email, role
-    `, [randomUUID(), email, passwordHash]);
+    `, [randomUUID(), email, passwordHash, role]);
     if (!user) return reply(409, { error: "An account already uses that email address." });
-    await appendAudit(client, actor, "users", "Staff account created", email);
+    await appendAudit(client, actor, "users", "User account created", email, { role });
     return reply(201, { user });
   });
 }
 
 export async function changeStaffStatus(body, actor) {
   const email = normalizeEmail(body.email);
-  requireInput(email && typeof body.active === "boolean", "Choose a staff account and status.");
+  requireInput(email, "Choose a valid user account.");
+  requireInput(email !== bootstrapEmail && email !== actor, "The primary administrator and your own account are protected from changes here.", 409);
+  const has = (key) => Object.hasOwn(body, key);
+  requireInput(["active", "role", "newEmail", "password"].some(has), "Choose an account change.");
+  if (has("active")) requireInput(typeof body.active === "boolean", "Choose a valid account status.");
+  if (has("role")) requireInput(typeof body.role === "string" && body.role.length <= 60, "Choose a valid role.");
+  const newEmail = has("newEmail") ? normalizeEmail(body.newEmail) : email;
+  requireInput(newEmail, "Enter a valid email address.");
+  if (has("password")) requireInput(validPassword(body.password), "Use a password of 15 to 128 characters.");
+  const passwordHash = has("password") ? await hashPassword(body.password) : null;
   return transaction(async (client) => {
+    const { rows: [previous] } = await client.query("SELECT * FROM aipq.admin_users WHERE email = $1 FOR UPDATE", [email]);
+    requireInput(previous, "This user no longer exists. Refresh and try again.", 409);
+    // Check the previous values to avoid overwriting another administrator's changes.
+    if (body.expected) requireInput(body.expected.role === previous.role && body.expected.active === previous.active,
+      "This account changed since you opened it. Refresh and try again.", 409);
+    const role = body.role ?? previous.role;
+    requireInput((await client.query("SELECT id FROM aipq.admin_roles WHERE id = $1", [role])).rowCount, "Choose an existing role.");
+    requireInput(!(await client.query("SELECT 1 FROM aipq.admin_users WHERE email = $1 AND id <> $2", [newEmail, previous.id])).rowCount,
+      "An account already uses that email address.", 409);
     const { rows: [user] } = await client.query(`
-      UPDATE aipq.admin_users SET active = $2 WHERE email = $1 AND role = 'staff' AND active <> $2
-      RETURNING id, email, role, active
-    `, [email, body.active]);
-    requireInput(user, "No staff account matches that status change.", 409);
-    if (!user.active) await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
-    await appendAudit(client, actor, "users", user.active ? "Staff reactivated" : "Staff deactivated", email);
+      UPDATE aipq.admin_users SET email = $2, role = $3, active = $4, password_hash = COALESCE($5, password_hash)
+      WHERE id = $1 RETURNING id, email, role, active
+    `, [previous.id, newEmail, role, body.active ?? previous.active, passwordHash]);
+    if (!user.active || role !== previous.role || newEmail !== email || passwordHash) {
+      await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
+    }
+    const changes = { previousRole: previous.role, role, active: user.active, email: newEmail, passwordReset: Boolean(passwordHash) };
+    await appendAudit(client, actor, "users", "User account updated", email, changes);
     return reply(200, { email: user.email, role: user.role, active: user.active });
-  });
+  }, { serialize: true });
+}
+
+export async function saveRole(body, actor, editing = false) {
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  requireInput(name.length > 0 && name.length <= 60 && !name.includes("\0"), "Enter a role name of 1 to 60 characters.");
+  requireInput(description.length <= 240 && !description.includes("\0"), "Keep the description within 240 characters.");
+  requireInput(Array.isArray(body.permissions) && body.permissions.length <= permissions.length
+    && body.permissions.every((permission) => permissions.includes(permission)), "Choose valid system permissions.");
+  const selected = [...new Set(body.permissions)].sort();
+  requireInput(!selected.includes("import.run") || ["certificates", "centres", "memberships"].some((key) => selected.includes(`${key}.manage`)),
+    "Imports require management access to at least one import register.");
+  if (editing) requireInput(typeof body.id === "string" && body.id.length <= 60, "Choose a valid role.");
+  return transaction(async (client) => {
+    const id = editing ? body.id : randomUUID();
+    let previous;
+    if (editing) {
+      previous = (await client.query("SELECT * FROM aipq.admin_roles WHERE id = $1 FOR UPDATE", [id])).rows[0];
+      requireInput(previous && !previous.builtin, "Predefined roles cannot be edited.", 409);
+      requireInput(!(await client.query("SELECT 1 FROM aipq.admin_users WHERE email = $1 AND role = $2", [actor, id])).rowCount,
+        "You cannot edit your own assigned role. Ask another administrator.", 409);
+      requireInput(body.expected && body.expected.name === previous.name && body.expected.description === previous.description
+        && Array.isArray(body.expected.permissions) && JSON.stringify([...body.expected.permissions].sort()) === JSON.stringify([...previous.permissions].sort()),
+      "This role changed since you opened it. Refresh and try again.", 409);
+    }
+    requireInput(!(await client.query("SELECT 1 FROM aipq.admin_roles WHERE lower(name) = lower($1) AND id <> $2", [name, id])).rowCount,
+      "A role already uses that name.", 409);
+    const { rows: [role] } = editing
+      ? await client.query(`UPDATE aipq.admin_roles SET name = $2, description = $3, permissions = $4 WHERE id = $1
+          RETURNING id, name, description, permissions, builtin`, [id, name, description, selected])
+      : await client.query(`INSERT INTO aipq.admin_roles (id, name, description, permissions) VALUES ($1, $2, $3, $4)
+          RETURNING id, name, description, permissions, builtin`, [id, name, description, selected]);
+    if (editing) await client.query("DELETE FROM aipq.admin_sessions WHERE user_id IN (SELECT id FROM aipq.admin_users WHERE role = $1)", [id]);
+    await appendAudit(client, actor, "users", editing ? "Role updated" : "Role created", name,
+      { role: id, permissions: selected, ...(previous ? { previousPermissions: previous.permissions } : {}) });
+    return reply(editing ? 200 : 201, { role });
+  }, { serialize: true });
 }

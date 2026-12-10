@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import type { AdminUser, LiveRegister } from "@/domain/live";
 import { adminConfig, sessionToken, type AdminConfig } from "./admin-access";
 
-export type Resource = LiveRegister | "overview" | "search" | "session" | "users" | "manage" | "import" | "audit" | "dashboard";
+export type Resource = LiveRegister | "overview" | "search" | "session" | "users" | "roles" | "manage" | "import" | "audit" | "dashboard";
 
 export async function callAdminBackend(config: AdminConfig, resource: Resource, options: {
   method?: "GET" | "POST" | "PATCH" | "DELETE";

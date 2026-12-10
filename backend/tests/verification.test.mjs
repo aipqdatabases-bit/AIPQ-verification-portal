@@ -81,7 +81,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
   await assert.rejects(migrate(""), /Set ADMIN_BOOTSTRAP_PASSWORD/);
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql, 007_register_deletion\.sql\./);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql, 007_register_deletion\.sql, 008_user_roles\.sql\./);
   assert.match((await migrate(randomBytes(24).toString("hex"))).stdout, /No pending migrations/);
 
   backend = spawn(process.execPath, ["server.mjs"], {
@@ -206,7 +206,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.equal(initialUser.role, "admin");
     assert.equal(initialUser.active, true);
     assert.ok(Date.parse(initialUser.lastSignIn));
-    const body = { email: "Staff@Example.com", password: staffPassword, role: "admin" };
+    const body = { email: "Staff@Example.com", password: staffPassword, role: "staff" };
     const responses = await Promise.all([
       adminRequest("users", { token, method: "POST", body }),
       adminRequest("users", { token, method: "POST", body: { ...body, email: staffEmail } }),
