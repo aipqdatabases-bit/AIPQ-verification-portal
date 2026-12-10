@@ -1,5 +1,6 @@
 "use client";
 
+import { PaginatedTable } from "@/components/paginated-table";
 import { useState } from "react";
 import { Search } from "lucide-react";
 import { formatDate, PageHeading } from "@/components/ui";
@@ -19,15 +20,13 @@ export function TeamPage() {
     <>
       <PageHeading title="Users & roles" description="Review the permissions available to each demo account." />
       <section className="panel" aria-label="Demo staff">
-        <div className="table-scroll"><table>
-          <thead><tr><th scope="col">Staff member</th><th scope="col">Role</th><th scope="col">Workspace access</th></tr></thead>
-          <tbody>{staff.map((account) => (
+        <PaginatedTable header={<thead><tr><th scope="col">Staff member</th><th scope="col">Role</th><th scope="col">Workspace access</th></tr></thead>}
+          rows={staff.map((account) => (
             <tr key={account.role}>
               <td><span className="staff-cell"><span className="avatar">{account.initials}</span><strong>{account.name}</strong></span></td>
               <td className="nowrap">{account.role}</td><td>{access[account.role]}</td>
             </tr>
-          ))}</tbody>
-        </table></div>
+          ))} />
       </section>
     </>
   );
@@ -46,12 +45,10 @@ export function AuditPage() {
       <section className="panel register-panel" aria-label="Audit entries">
         <div className="register-toolbar"><label className="search-box"><Search size={17} /><input aria-label="Search audit entries" placeholder="Search by action, reference or staff" value={query} onChange={(event) => setQuery(event.target.value)} /></label><span className="toolbar-count">{filtered.length} entries</span></div>
         {filtered.length ? (
-          <div className="table-scroll"><table>
-            <thead><tr><th scope="col">Event</th><th scope="col">Reference</th><th scope="col">Staff member</th><th scope="col">Date (UTC)</th></tr></thead>
-            <tbody>{filtered.map((entry) => (
+          <PaginatedTable key={query} header={<thead><tr><th scope="col">Event</th><th scope="col">Reference</th><th scope="col">Staff member</th><th scope="col">Date (UTC)</th></tr></thead>}
+          rows={filtered.map((entry) => (
               <tr key={entry.id}><td><strong>{entry.action}</strong><small className="table-subtext">{entry.description}</small></td><td>{entry.reference}</td><td>{entry.actor}</td><td className="nowrap">{formatDate(entry.at)}</td></tr>
-            ))}</tbody>
-          </table></div>
+            ))} />
         ) : <div className="empty-state"><h2>No matching entries</h2><p>Try a different search.</p></div>}
       </section>
     </>

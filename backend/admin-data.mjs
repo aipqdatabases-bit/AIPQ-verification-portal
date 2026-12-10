@@ -103,13 +103,15 @@ export async function readAudit(url) {
   const exporting = url.searchParams.get("export") === "1";
   const page = Number(url.searchParams.get("page") || 1);
   requireInput(Number.isSafeInteger(page) && page > 0 && page <= 10000, "Choose a valid audit page.");
+  const pageSize = Number(url.searchParams.get("limit") ?? 50);
+  requireInput(Number.isSafeInteger(pageSize) && pageSize >= 1 && pageSize <= 50, "Choose a valid audit page size.");
   const { rows } = await registerPool().query(`
     SELECT sequence::text, hash, event FROM aipq.admin_audit
     WHERE ($1 = '' OR event->>'register' = $1) AND ($3 = '' OR event->>'target' = $3)
       AND ($2 = '' OR strpos(lower(event::text), lower($2)) > 0)
     ORDER BY aipq.admin_audit.sequence DESC LIMIT $4 OFFSET $5
-  `, [register, q, target, exporting ? null : 51, exporting ? 0 : (page - 1) * 50]);
+  `, [register, q, target, exporting ? null : pageSize + 1, exporting ? 0 : (page - 1) * pageSize]);
   if (exporting) return csvReply("audit", ["sequence", "action", "register", "target", "actor", "at", "details", "hash"],
     rows.map(({ sequence, hash, event }) => [sequence, event.action, event.register, event.target, event.actor, event.at, JSON.stringify(event.detail), hash]));
-  return reply(200, { entries: rows.slice(0, 50), hasMore: rows.length > 50 });
+  return reply(200, { entries: rows.slice(0, pageSize), hasMore: rows.length > pageSize });
 }

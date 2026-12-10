@@ -10,7 +10,7 @@ import { formatDate, PageHeading, StatusBadge } from "@/components/ui";
 import { useAdmin } from "@/data/use-admin";
 import { adminRepository } from "@/data/browser-repository";
 import type { Register } from "@/domain/admin";
-import { canEdit, certificatePageSize, registers } from "@/domain/registers";
+import { canEdit, tablePageSize, registers } from "@/domain/registers";
 import { downloadCsv } from "@/features/operations/csv";
 import { RecordDialog } from "./record-dialog";
 import { CertificateCells, CertificateHeaders } from "./certificate-register-columns";
@@ -30,14 +30,14 @@ export function RegisterPage({ register, recordId, create, edit, remove }: {
   const [page, setPage] = useState(1);
   const definition = registers[register];
   const certificates = register === "certificates";
-  const pageSize = certificates ? certificatePageSize : 8;
+  const pageSize = tablePageSize;
   const canWrite = canEdit(workspace.role, register);
   const canCreate = Boolean(canWrite && definition.create);
   const creating = create && canCreate;
   const records = workspace.records[register];
   const selected = records.find((record) => record.id === recordId);
   const catalogue = register === "programmes" || register === "memberships";
-  const editing = register !== "reports" && !creating && edit && canWrite && Boolean(selected);
+  const editing = !creating && edit && canWrite && Boolean(selected);
   const deleting = register !== "reports" && !creating && !editing && remove && canWrite && Boolean(selected);
   const editCatalogue = catalogue && editing;
   const recordUrl = (id: string, action?: "edit" | "delete") => `/${register}?${new URLSearchParams({ record: id, ...(action ? { [action]: "1" } : {}) })}`;
@@ -97,7 +97,7 @@ export function RegisterPage({ register, recordId, create, edit, remove }: {
                     centreName: record.details.centre, qualificationLevel: record.details.level,
                   }} /> : <><td className="cell-strong">{record.name}</td><td>{record.summary}</td><td className="nowrap">{formatDate(record.date)}</td></>}
                   <td><StatusBadge status={record.status} /></td>
-                  <td>{register === "reports" ? <Link scroll={false} className="icon-button row-link" aria-label={`View ${record.reference}`} href={recordUrl(record.id)}><ChevronRight size={17} /></Link>
+                  <td>{register === "reports" ? <RecordActions reference={record.reference} view={recordUrl(record.id)} edit={canWrite ? recordUrl(record.id, "edit") : undefined} />
                     : <RecordActions reference={record.reference} view={recordUrl(record.id)}
                       edit={canWrite ? recordUrl(record.id, "edit") : undefined} remove={canWrite ? recordUrl(record.id, "delete") : undefined} />}</td>
                 </tr>
@@ -142,10 +142,10 @@ export function RegisterPage({ register, recordId, create, edit, remove }: {
           toast.success("Record deleted from the demo register.");
           close();
         }} />}
-      {!deleting && !editing && !(creating && register !== "reports") && (selected || creating) && (
+      {!deleting && (!editing || register === "reports") && !(creating && register !== "reports") && (selected || creating) && (
         <RecordDialog key={`${selected?.id ?? "new"}:${editing}`} register={register} record={selected} editable={canWrite} close={close}
           initialEditing={editing} onCancelEdit={editing ? () => router.replace(selectedUrl, { scroll: false }) : undefined}
-          onEdit={register !== "reports" ? () => router.push(`${selectedUrl}&edit=1`, { scroll: false }) : undefined} saved={() => {
+          saved={() => {
           toast.success(selected ? "Record updated in the demo register." : "Record added to the demo register.");
           close();
         }} />

@@ -5,6 +5,7 @@ import { OperationNotice } from "@/components/operation-notice";
 import { PageHeading } from "@/components/ui";
 import { readLive } from "@/data/live-server";
 import type { AuditResults } from "@/domain/live";
+import { tablePageSize } from "@/domain/registers";
 
 const registers = [
   ["certificates", "Certificates"], ["programmes", "Programmes"], ["centres", "Learning centres"],
@@ -19,7 +20,7 @@ export async function LiveAudit({ filters }: { filters: Record<string, string | 
   const page = Number.isInteger(rawPage) && rawPage > 0 && rawPage <= 10000 ? rawPage : 1;
   const params = new URLSearchParams({ q, register, target });
   const [results, integrity] = await Promise.all([
-    readLive<AuditResults>("audit", new URLSearchParams({ ...Object.fromEntries(params), page: String(page) })),
+    readLive<AuditResults>("audit", new URLSearchParams({ ...Object.fromEntries(params), page: String(page), limit: String(tablePageSize) })),
     filters.check === "1" ? readLive<{ valid: boolean; count: string; firstError: string | null }>("audit", new URLSearchParams({ check: "1" })) : null,
   ]);
   const base = `/audit?${params}`;

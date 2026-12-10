@@ -1,5 +1,6 @@
 "use client";
 
+import { PaginatedTable } from "@/components/paginated-table";
 import { useState, type ChangeEvent } from "react";
 import { notifyError } from "@/components/admin-feedback";
 import toast from "react-hot-toast";
@@ -85,9 +86,8 @@ export function BulkImport() {
         {preview && (
           <div className="import-preview">
             <div className="panel-heading"><div><h2>Import preview</h2><p>{preview.filename} · {preview.inputs.length} records</p></div><button className="button primary" type="button" disabled={busy} onClick={importRecords}>Import records</button></div>
-            <div className="table-scroll"><table><thead><tr>{headings.map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
-              <tbody>{preview.inputs.slice(0, 8).map((record) => <tr key={record.reference}><td>{record.reference}</td><td>{record.name}</td><td>{record.summary}</td><td>{record.details.programmeCode}</td><td>{record.date}</td></tr>)}</tbody></table></div>
-            {preview.inputs.length > 8 && <p className="muted">Showing the first 8 records.</p>}
+            <PaginatedTable header={<thead><tr>{headings.map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>}
+          rows={preview.inputs.map((record) => <tr key={record.reference}><td>{record.reference}</td><td>{record.name}</td><td>{record.summary}</td><td>{record.details.programmeCode}</td><td>{record.date}</td></tr>)} />
           </div>
         )}
       </section>

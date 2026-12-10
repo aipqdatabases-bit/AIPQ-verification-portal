@@ -1,3 +1,4 @@
+import { PaginatedTable } from "@/components/paginated-table";
 import { StatusBadge } from "@/components/ui";
 import { formatRegisterDate } from "@/components/dates";
 import type { AdminRecord, Register } from "@/domain/admin";
@@ -23,10 +24,8 @@ export function RecordDetails({ register, record, showIdentity = true }: { regis
         ))}
       </dl>
       {record.subjects.length > 0 && (
-        <div className="subject-editor"><h3>{catalogue ? "Subjects" : "Transcript subjects"}</h3><div className="table-scroll"><table>
-          <thead><tr><th>Subject</th><th>Code</th>{!catalogue && <th>Grade</th>}<th>Credits</th></tr></thead>
-          <tbody>{record.subjects.map((subject) => <tr key={subject.key}><td>{subject.name}</td><td>{subject.code || "—"}</td>{!catalogue && <td>{subject.grade}</td>}<td>{subject.credits || "—"}</td></tr>)}</tbody>
-        </table></div></div>
+        <div className="subject-editor"><h3>{catalogue ? "Subjects" : "Transcript subjects"}</h3><PaginatedTable header={<thead><tr><th>Subject</th><th>Code</th>{!catalogue && <th>Grade</th>}<th>Credits</th></tr></thead>}
+          rows={record.subjects.map((subject) => <tr key={subject.key}><td>{subject.name}</td><td>{subject.code || "—"}</td>{!catalogue && <td>{subject.grade}</td>}<td>{subject.credits || "—"}</td></tr>)} /></div>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { PaginatedTable } from "@/components/paginated-table";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { notifyError, notifyResult } from "@/components/admin-feedback";
@@ -73,20 +74,16 @@ export function LiveTeam({ users }: { users?: StaffAccount[] }) {
         <div className="team-grid">
           <section className="panel" aria-labelledby="team-accounts">
             <div className="panel-heading"><h2 id="team-accounts">Accounts</h2></div>
-            <div className="table-scroll">
-              <table>
-                <thead><tr><th scope="col">Email address</th><th scope="col">Role</th><th scope="col">Last sign-in (UTC)</th>
-                  <th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
-                <tbody>{users.map((user) => (
+            <PaginatedTable header={<thead><tr><th scope="col">Email address</th><th scope="col">Role</th><th scope="col">Last sign-in (UTC)</th>
+                  <th scope="col">Status</th><th scope="col">Actions</th></tr></thead>}
+          rows={users.map((user) => (
                   <tr key={user.email}><td>{user.email}</td><td>{user.role === "admin" ? "Administrator" : "Staff"}</td>
                     <td className="nowrap">{user.lastSignIn?.slice(0, 16).replace("T", " ") ?? "—"}</td>
                     <td>{user.active ? "Active" : "Inactive"}</td>
                     <td>{user.role === "staff" && <button className="button secondary" type="button" disabled={statusPending}
                       onClick={() => { setChanging(user); setStatusError(""); }}>{user.active ? "Deactivate" : "Reactivate"}</button>}</td>
                   </tr>
-                ))}</tbody>
-              </table>
-            </div>
+                ))} />
             {changing && <form className="modal-body admin-editor-form" method="post" onSubmit={changeStatus}>
               <p>{changing.active ? "Deactivate" : "Reactivate"} <strong>{changing.email}</strong>?
                 {changing.active && " Any active sessions will end."}

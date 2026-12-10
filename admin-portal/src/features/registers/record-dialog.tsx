@@ -2,16 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 import { notifyError } from "@/components/admin-feedback";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { adminRepository } from "@/data/browser-repository";
 import type { AdminRecord, RecordInput, Register, Subject } from "@/domain/admin";
 import { registers } from "@/domain/registers";
 import { Modal } from "@/components/ui";
 import { RecordDetails } from "./record-details";
 
-export function RecordDialog({ register, record, editable, close, saved, onEdit, initialEditing, onCancelEdit }: {
+export function RecordDialog({ register, record, editable, close, saved, initialEditing, onCancelEdit }: {
   register: Register; record?: AdminRecord; editable: boolean; close: () => void; saved: () => void;
-  onEdit?: () => void;
   initialEditing?: boolean;
   onCancelEdit?: () => void;
 }) {
@@ -115,7 +114,7 @@ export function RecordDialog({ register, record, editable, close, saved, onEdit,
       ) : record && (
         <>
           <RecordDetails register={register} record={record} showIdentity={editable} />
-          <div className="modal-footer"><button type="button" onClick={close} className="button secondary">Close</button>{editable && <button type="button" className="button primary" onClick={onEdit ?? (() => setEditing(true))}><Pencil size={16} /> Edit record</button>}</div>
+          <div className="modal-footer"><button type="button" onClick={close} className="button secondary">Close</button></div>
         </>
       )}
     </Modal>

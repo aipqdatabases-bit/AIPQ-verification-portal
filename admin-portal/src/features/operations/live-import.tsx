@@ -1,5 +1,6 @@
 "use client";
 
+import { PaginatedTable } from "@/components/paginated-table";
 import { useState, type FormEvent } from "react";
 import { notifyError, notifyResult } from "@/components/admin-feedback";
 import { Download, FileUp } from "lucide-react";
@@ -111,11 +112,9 @@ export function LiveImport() {
         <div className="panel-heading"><div><h2>{phase === "preview" ? "Batch preview" : "Import results"}</h2>
           <p role="status">{phase === "preview" ? `${ready} ready` : `${imported} imported`} · {results.filter(({ status }) => status === "duplicate").length} duplicates · {results.filter(({ status }) => status === "error").length} errors</p>
         </div></div>
-        <div className="table-scroll"><table>
-          <thead><tr><th scope="col">CSV row</th><th scope="col">Result</th><th scope="col">Details</th></tr></thead>
-          <tbody>{results.map((item) => <tr key={item.row}><td>{item.row}</td>
-            <td className="capitalize">{item.status}</td><td>{item.error ?? item.reference ?? "—"}</td></tr>)}</tbody>
-        </table></div>
+        <PaginatedTable key={phase} header={<thead><tr><th scope="col">CSV row</th><th scope="col">Result</th><th scope="col">Details</th></tr></thead>}
+          rows={results.map((item) => <tr key={item.row}><td>{item.row}</td>
+            <td className="capitalize">{item.status}</td><td>{item.error ?? item.reference ?? "—"}</td></tr>)} />
         {phase === "preview" && ready > 0 && <div className="modal-body admin-editor-form">
           <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={pending} /> Issue the certificates in valid rows.</label>
           <button className="button primary" type="button" disabled={pending || !confirmed} onClick={() => void run("commit")}>Commit valid rows</button>

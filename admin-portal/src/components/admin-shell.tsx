@@ -15,6 +15,7 @@ import { adminRepository } from "@/data/browser-repository";
 import { useAdmin } from "@/data/use-admin";
 import { navigation, navigationGroups } from "./navigation";
 import { Modal, StatusBadge } from "./ui";
+import { useNotificationCounts } from "./notification-counts";
 import { Sidebar, SidebarBody, SidebarLink, useSidebar } from "./ui/sidebar";
 
 export type ShellAlerts = {
@@ -105,11 +106,13 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
     .slice(0, 10) : [];
   const reportCount = workspace.records.reports.filter((report) => report.status === "Open").length;
   const live = access.mode === "live";
-  const demoAlertCount = !live ? reportCount : 0;
-  const liveAlertCount = alerts
-    ? alerts.overdueApprovals + alerts.renewalsDue + alerts.outstandingPayments
-    : 0;
-  const hasNotifications = live ? liveAlertCount > 0 : demoAlertCount > 0;
+  const { unread, hasUnread, markRead } = useNotificationCounts(live ? `live:${access.user.email}` : `demo:${workspace.role}`,
+    live ? alerts ?? {} : { reports: reportCount });
+
+  function openAlert(category: string) {
+    markRead(category);
+    setPopover(null);
+  }
   const accountLabel = live
     ? (access.user.role === "admin" ? "AIPQ Admin" : "AIPQ Staff")
     : current.name;
@@ -212,7 +215,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
                 onClick={() => setPopover(popover === "notifications" ? null : "notifications")}
               >
                 <Bell size={18} aria-hidden="true" />
-                {hasNotifications && <span className="topbar-bell-dot" aria-hidden="true" />}
+                {hasUnread && <span className="topbar-bell-dot" aria-hidden="true" />}
               </button>
               {popover === "notifications" && (
                 <div className="topbar-popover" role="dialog" aria-label="Notifications">
@@ -226,18 +229,18 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
                     alerts ? (
                       <ul className="topbar-alert-list">
                         <li>
-                          <Link href="/centres?renewals=overdue" prefetch={false} onClick={() => setPopover(null)}>
-                            <FileWarning size={15} /> <span>{alerts.overdueApprovals} centre approvals overdue</span>
+                          <Link href="/centres?renewals=overdue" prefetch={false} onClick={() => openAlert("overdueApprovals")}>
+                            <FileWarning size={15} /> <span>{unread("overdueApprovals")} centre approvals overdue</span>
                           </Link>
                         </li>
                         <li>
-                          <Link href="/centres?renewals=soon" prefetch={false} onClick={() => setPopover(null)}>
-                            <Calendar size={15} /> <span>{alerts.renewalsDue} centre approvals expiring</span>
+                          <Link href="/centres?renewals=soon" prefetch={false} onClick={() => openAlert("renewalsDue")}>
+                            <Calendar size={15} /> <span>{unread("renewalsDue")} centre approvals expiring</span>
                           </Link>
                         </li>
                         <li>
-                          <Link href="/memberships?payment=outstanding" prefetch={false} onClick={() => setPopover(null)}>
-                            <CreditCard size={15} /> <span>{alerts.outstandingPayments} memberships with outstanding payments</span>
+                          <Link href="/memberships?payment=outstanding" prefetch={false} onClick={() => openAlert("outstandingPayments")}>
+                            <CreditCard size={15} /> <span>{unread("outstandingPayments")} memberships with outstanding payments</span>
                           </Link>
                         </li>
                       </ul>
@@ -245,8 +248,8 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
                   ) : (
                     <ul className="topbar-alert-list">
                       <li>
-                        <Link href="/reports" onClick={() => setPopover(null)}>
-                          <FileWarning size={15} /> <span>{reportCount} open fraud {reportCount === 1 ? "report" : "reports"}</span>
+                        <Link href="/reports" onClick={() => openAlert("reports")}>
+                          <FileWarning size={15} /> <span>{unread("reports")} open fraud {unread("reports") === 1 ? "report" : "reports"}</span>
                         </Link>
                       </li>
                     </ul>
@@ -297,9 +300,9 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
             ? children
             : <div className="panel empty-state"><h1>Access restricted</h1><p>This section is unavailable for your demo role.</p><Link href="/" className="button secondary">Back to overview</Link></div>}
         </main>
-        <footer className="workspace-footer">
-          <CircleHelp size={15} /> {live ? (access.user.role === "admin" ? "Changes are saved to the live verification registers." : "Live registers are read-only.") : "Changes are saved in this browser using demo data."}
-        </footer>
+        {(!live || access.user.role !== "admin") && <footer className="workspace-footer">
+          <CircleHelp size={15} /> {live ? "Live registers are read-only." : "Changes are saved in this browser using demo data."}
+        </footer>}
       </div>
       {dialog === "search" && (
         <Modal title="Search registers" close={() => setDialog(null)}>

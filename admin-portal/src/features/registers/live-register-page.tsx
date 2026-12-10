@@ -6,7 +6,7 @@ import { formatRegisterDate } from "@/components/dates";
 import { PageHeading, StatusBadge } from "@/components/ui";
 import { readLive } from "@/data/live-server";
 import { statusLabel, toAdminRecord, type AuditResults, type EditorData, type EditorRecord, type LiveRegister, type RegisterResults, type VerificationResult } from "@/domain/live";
-import { certificatePageSize, registers } from "@/domain/registers";
+import { tablePageSize, registers } from "@/domain/registers";
 import { RecordDetails } from "./record-details";
 import { LiveRecordEditor } from "./live-record-editor";
 import { CertificateQr, ChangeRecordStatus } from "./live-record-actions";
@@ -94,7 +94,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
   const catalogueDialog = (programmes || register === "memberships") && (creatingInModal || (editing && !levelAction));
   const filterFields = fields[register];
   const selectedFilters = filterFields.map(({ name }) => [name, currentFilter(filters, name)] as const).filter(([, value]) => value);
-  const params = new URLSearchParams({ q, status, page: String(page), limit: String(certificates ? certificatePageSize : 20) });
+  const params = new URLSearchParams({ q, status, page: String(page), limit: String(tablePageSize) });
   selectedFilters.forEach(([key, value]) => params.set(key, value));
   const [list, detail, editor, history, programmeDetail] = await Promise.all([
     readLive<RegisterResults>(register, params),
@@ -161,7 +161,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin }: { registe
         </LiveRecordViewDialog>)}
       {viewing && (
         <LiveRecordViewDialog key={reference} title={`View ${definition.singular.toLowerCase()}`} reference={reference}
-          close={href(page)} edit={current ? href(page, reference, "edit") : undefined}>
+          close={href(page)}>
           {record
             ? <RecordDetails register={register} record={record} />
             : !programmeRecord && <p className="modal-body" role="status">{(detail?.status ?? editor?.status ?? programmeDetail?.status) === 404 ? "No live record matches this reference." : "The record is temporarily unavailable."}</p>}

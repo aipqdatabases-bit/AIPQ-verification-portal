@@ -22,7 +22,7 @@ type RegisterDefinition = {
   fields: Field[];
 };
 
-export const certificatePageSize = 15;
+export const tablePageSize = 15;
 
 export const registers: Record<Register, RegisterDefinition> = {
   certificates: {
