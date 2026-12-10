@@ -1,5 +1,6 @@
+import { RegisterFilterToolbar, type CertificateChoices } from "./certificate-toolbar";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { ExportButton } from "@/features/operations/export-csv-button";
 import { OperationNotice } from "@/components/operation-notice";
 import { formatRegisterDate } from "@/components/dates";
@@ -96,8 +97,9 @@ export async function LiveRegisterPage({ register, filters, isAdmin, canViewAudi
   const selectedFilters = filterFields.map(({ name }) => [name, currentFilter(filters, name)] as const).filter(([, value]) => value);
   const params = new URLSearchParams({ q, status, page: String(page), limit: String(tablePageSize) });
   selectedFilters.forEach(([key, value]) => params.set(key, value));
+  if (certificates || register === "memberships") params.set("choices", "1");
   const [list, detail, editor, history, programmeDetail] = await Promise.all([
-    readLive<RegisterResults>(register, params),
+    readLive<RegisterResults & { choices?: CertificateChoices }>(register, params),
     viewing && !programmes ? readLive<{ record: VerificationResult }>(register, new URLSearchParams({ reference })) : null,
     isAdmin && (reference || editorMode) ? readLive<EditorData>("manage", new URLSearchParams({ register, reference: creatingInModal ? "" : reference })) : null,
     canViewAudit && viewing ? readLive<AuditResults>("audit", new URLSearchParams({ register, target: reference })) : null,
@@ -181,25 +183,7 @@ export async function LiveRegisterPage({ register, filters, isAdmin, canViewAudi
       <section className={`panel register-panel${reference ? " recent-panel" : ""}`} aria-label={`${definition.title} register`}>
         {filters.applied === "1" && <OperationNotice key={params.toString()} successful={Boolean(result)}
           message={result ? "Register filters applied." : "The register could not be loaded."} />}
-        <form className="register-toolbar live-filters" action={base}>
-          <input type="hidden" name="applied" value="1" />
-          <label className="search-box"><Search size={17} /><input aria-label="Search records" name="q" placeholder="Search by name or reference" defaultValue={q} maxLength={120} /></label>
-          {!programmes && (
-            <select aria-label="Filter by status" name="status" defaultValue={status}>
-              <option value="">All statuses</option>
-              {definition.statuses.map((value) => <option key={value} value={value.toLowerCase()}>{value}</option>)}
-            </select>
-          )}
-          {filterFields.map(({ name, label, type, options }) => options
-            ? <select key={name} aria-label={label} name={name} defaultValue={currentFilter(filters, name)}>
-              <option value="">{label} · All</option>
-              {Object.entries(options).map(([value, text]) => <option value={value} key={value}>{text}</option>)}
-            </select>
-            : <label key={name} className="field">{label}<input type={type || "text"} name={name} defaultValue={currentFilter(filters, name)} maxLength={200} /></label>)}
-          <button className="button primary">Apply filters</button>
-          {(q || status || selectedFilters.length > 0) && <Link className="text-link" href={base} prefetch={false}>Clear filters</Link>}
-          {result && <span className="toolbar-count">{result.total.toLocaleString("en-GB")} {result.total === 1 ? "record" : "records"}</span>}
-        </form>
+        <RegisterFilterToolbar key={register} register={register} statuses={definition.statuses} membershipFilters={register === "memberships" ? filterFields : undefined} total={result?.total} initial={{ q, status, ...Object.fromEntries(selectedFilters) }} choices={result?.choices ?? {}} />
         {result && result.records.length > 0 ? (
           <div className="table-scroll"><table>
             <thead><tr>

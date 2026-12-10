@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ExportButton } from "./export-csv-button";
 import { AuditIntegrityCheck } from "./audit-integrity-check";
-import { OperationNotice } from "@/components/operation-notice";
+import { AuditToolbar } from "./audit-toolbar";
 import { PageHeading } from "@/components/ui";
 import { readLive } from "@/data/live-server";
 import type { AuditResults } from "@/domain/live";
@@ -37,18 +37,7 @@ export async function LiveAudit({ filters }: { filters: Record<string, string | 
           : "The integrity check is temporarily unavailable."}
       </p>}
       <section className="panel">
-        {filters.applied === "1" && <OperationNotice key={params.toString()} successful={Boolean(log)}
-          message={log ? "Audit filters applied." : "The audit log could not be loaded."} />}
-        <form action="/audit" className="register-toolbar live-filters">
-          <input type="hidden" name="applied" value="1" />
-          <label className="field">Search activity<input name="q" defaultValue={q} maxLength={120} /></label>
-          <label className="field">Exact target<input name="target" defaultValue={target} maxLength={254} /></label>
-          <label className="field">Register<select name="register" defaultValue={register}>
-            <option value="">All registers</option>
-            {registers.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
-          <button className="button primary">Apply filters</button>
-        </form>
+        <AuditToolbar initial={{ q, target, register }} registers={registers.map(([value, label]) => ({ value, label }))} />
         {log?.entries.length ? <div className="table-scroll"><table>
           <thead><tr><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Actor</th><th scope="col">When (UTC)</th><th scope="col">Hash</th></tr></thead>
           <tbody>{log.entries.map(({ event, sequence, hash }) => <tr key={sequence}>

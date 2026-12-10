@@ -180,7 +180,26 @@ export async function readAdminRoute(url, actor) {
     const record = await findProgramme(registerPool(), reference);
     return record ? reply(200, { record }) : reply(404, { error: "Record not found." });
   }
-  return reply(200, await readPage(key, q, status, page, limit, filters, { includeLearnerDetails: hasPermission(actor, `${key}.manage`) }));
+  const result = await readPage(key, q, status, page, limit, filters, { includeLearnerDetails: hasPermission(actor, `${key}.manage`) });
+  if (key === "certificates" && url.searchParams.get("choices") === "1") {
+    const { rows: [choices] } = await registerPool().query(`
+      SELECT array_agg(DISTINCT qualification_code ORDER BY qualification_code) FILTER (WHERE qualification_code IS NOT NULL) AS programme,
+        array_agg(DISTINCT qualification_level ORDER BY qualification_level) FILTER (WHERE qualification_level IS NOT NULL) AS level,
+        array_agg(DISTINCT centre ORDER BY centre) FILTER (WHERE centre IS NOT NULL) AS centre,
+        array_agg(DISTINCT month ORDER BY month DESC) AS month
+      FROM (SELECT qualification_code, qualification_level, COALESCE(centre_id, delivery_centre) AS centre,
+        to_char(issue_date, 'YYYY-MM') AS month FROM aipq.certificates WHERE NOT is_demo AND deleted_at IS NULL) certificates`);
+    result.choices = choices;
+  }
+  if (key === "memberships" && url.searchParams.get("choices") === "1") {
+    const { rows } = await registerPool().query(`
+      SELECT name FROM aipq.membership_levels
+      UNION SELECT membership_level AS name FROM aipq.memberships
+      WHERE NOT is_demo AND deleted_at IS NULL AND membership_level IS NOT NULL
+      ORDER BY name`);
+    result.choices = { level: rows.map(row => row.name) };
+  }
+  return reply(200, result);
 }
 
 export async function dashboardDetails(url) {

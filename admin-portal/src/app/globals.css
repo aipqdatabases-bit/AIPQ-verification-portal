@@ -747,7 +747,7 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .user-stat strong { display: block; margin: 6px 0 1px; font-size: 31px; font-weight: 700; line-height: 1.1; letter-spacing: -.035em; }
 .user-stat small { color: var(--muted); font-size: 12px; }
 .user-stat-icon, .user-dialog-icon { display: inline-grid; flex: 0 0 auto; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: #365c86; background: #edf2f8; }
-.user-register { overflow: hidden; }
+.user-register { overflow: visible; }
 .user-register .panel-heading { padding: 22px 23px 16px; }
 .user-register .panel-heading h2 { display: flex; align-items: center; gap: 9px; font-family: var(--sans); font-size: 17px; font-weight: 700; }
 .user-count { padding: 1px 7px; border-radius: 5px; font: 600 12px/1.6 var(--sans); background: #eef3f8; color: #58718f; }
@@ -966,3 +966,27 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
   .subject-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-grid { gap: 11px; }
 }
+
+.certificate-toolbar { padding: 16px 20px; background: #f3f5f9; border-radius: 12px 12px 0 0; }
+.certificate-filter-row { display:flex; align-items:center; flex-wrap:wrap; gap:9px; }
+.certificate-filter-row + .certificate-filter-row { margin-top:11px; }
+.certificate-filter-row .search-box { flex:0 1 375px; background:white; min-width:0; }
+.certificate-filter-row > strong { font-size:11px; text-transform:uppercase; color:var(--muted); letter-spacing:.06em; }
+.certificate-status { display:inline-flex; gap:2px; padding:3px; background:white; border:1px solid var(--line); border-radius:8px; }
+.certificate-status button { background:transparent; border:0; padding:6px 10px; border-radius:5px; color:var(--muted); font-size:13px; }
+.certificate-status button[aria-pressed=true] { background:var(--navy); color:white; }
+.certificate-toolbar .searchable-select { position:relative; flex:0 1 195px; }
+.certificate-toolbar .searchable-select-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.certificate-toolbar .searchable-select-options,.certificate-toolbar .searchable-select-empty { position:absolute; z-index:12; width:100%; box-shadow:0 5px 12px #12243b18; }
+@media(max-width:640px){.certificate-toolbar .searchable-select{flex:1 1 42%}.certificate-filter-row > strong{width:100%}}
+
+.certificate-calendar { position:relative; }
+.certificate-calendar > button { font-weight:500; }
+.certificate-calendar-panel { position:absolute; top:calc(100% + 4px); right:0; z-index:12; width:236px; padding:10px; box-shadow:0 5px 12px #12243b18; }
+.certificate-calendar-panel :is(header,footer) { display:flex; align-items:center; justify-content:space-between; }
+.certificate-months { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:8px 0; }
+.certificate-calendar-panel :is(.certificate-months,footer) button { border:0; border-radius:5px; background:white; padding:7px; }
+.certificate-calendar-panel :is(.certificate-months,footer) button:hover { background:#edf2fa; }
+.certificate-months button[aria-pressed=true] { color:white; background:var(--navy); }
+.certificate-calendar-panel footer { border-top:1px solid var(--line); padding-top:5px; color:var(--blue); }
+@media(max-width:640px){.certificate-calendar{flex:1 1 42%}.certificate-calendar-panel{right:0;max-width:84vw}}

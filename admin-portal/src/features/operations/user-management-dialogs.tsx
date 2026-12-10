@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Check, ChevronDown, Info, LockKeyhole, Pencil, Plus, ShieldCheck, UserRound, UserRoundPlus } from "lucide-react";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Modal } from "@/components/ui";
 import { notifyError, notifyResult } from "@/components/admin-feedback";
 import { adminMutation } from "@/data/admin-requests";
@@ -59,7 +60,11 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
           <label htmlFor="user-password"><span>{adding ? "Initial password" : "New password (optional)"}{adding && <em aria-hidden="true"> *</em>}</span><input id="user-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={256} required={adding} disabled={pending} aria-describedby="user-password-hint" placeholder={adding ? "Create an initial password" : "Leave blank to keep the current password"} /></label>
           <p id="user-password-hint" className="user-field-hint">Use 15 to 128 characters. Share the password privately.</p>
         </div>}
-        {(adding || mode === "role") && <div className="form-grid user-form-fields"><label htmlFor="assigned-role"><span>Assign role <em aria-hidden="true">*</em></span><select id="assigned-role" value={roleId} onChange={(event) => setRoleId(event.target.value)} disabled={pending} required>{roles.map((item) => <option value={item.id} key={item.id}>{item.name}{item.builtin ? "" : " · Custom"}</option>)}</select></label></div>}
+        {(adding || mode === "role") && <SearchableSelect
+          label="Assign role" name="role" placeholder="Search roles..." required disabled={pending}
+          value={roleId} onChange={setRoleId}
+          options={roles.map(item => ({ value: item.id, label: item.builtin ? item.name : item.name + " · Custom" }))}
+        />}
         {status ? <>
           <div className="user-status-change"><AccountStatus active={user.active} /><span aria-hidden="true">→</span><AccountStatus active={!user.active} /></div>
           <p>{user.active ? "This user will lose access to the administration console. Their active sessions will end immediately." : "This user will be able to sign in again with their existing password and assigned role."}</p>
@@ -78,7 +83,7 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
 }
 
 export function RoleManager({ roles, users, currentUser, close, saved }: { roles: AccessRole[]; users: StaffAccount[]; currentUser: AdminUser; close: () => void; saved: () => void }) {
-  const [selected, setSelected] = useState<AccessRole | "new">();
+  const [selected, setSelected] = useState<AccessRole | "new" | undefined>("new");
   const [inspecting, setInspecting] = useState<string>();
   const [updates, setUpdates] = useState<AccessRole[]>([]);
   const [pending, setPending] = useState(false);
@@ -146,7 +151,7 @@ export function RoleManager({ roles, users, currentUser, close, saved }: { roles
         {editing && <p className="user-field-hint">Saving changes applies to all {users.filter((user) => user.role === editing.id).length} assigned users and ends their active sessions.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
-      <div className="modal-footer"><button type="button" className="button secondary" disabled={pending} onClick={() => setSelected(undefined)}><ArrowLeft size={15} /> Back</button><button className="button primary" disabled={pending}><Check size={16} />{pending ? "Saving…" : editing ? "Save role" : "Create role"}</button></div>
+      <div className="modal-footer"><button type="button" className="button secondary" disabled={pending} onClick={() => setSelected(undefined)}><ArrowLeft size={15} /> View roles</button><button className="button primary" disabled={pending}><Check size={16} />{pending ? "Saving…" : editing ? "Save role" : "Create role"}</button></div>
     </form> : <>
       <div className="user-dialog-body">
         <div className="user-role-list">{displayed.map((role) => <div className={`user-role-card${inspecting === role.id ? " is-selected" : ""}`} key={role.id}>

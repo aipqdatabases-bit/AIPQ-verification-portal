@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Check, ChevronDown, Download, Eye, LockKeyhole, Pencil, Plus, Search, ShieldCheck, UserRoundCheck, Users } from "lucide-react";
 import { PageHeading } from "@/components/ui";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PaginatedTable } from "@/components/paginated-table";
 import type { AccessRole } from "@/domain/access";
 import type { AdminUser, StaffAccount } from "@/domain/live";
@@ -15,7 +16,6 @@ const emptyFilters = { query: "", role: "", status: "" };
 
 export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]; roles?: AccessRole[]; currentUser: AdminUser }) {
   const router = useRouter();
-  const [draft, setDraft] = useState(emptyFilters);
   const [filters, setFilters] = useState(emptyFilters);
   const [dialog, setDialog] = useState<UserDialogState>();
   const [managingRoles, setManagingRoles] = useState(false);
@@ -34,11 +34,6 @@ export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]
     { label: "Available roles", value: definitions.length, caption: "Predefined & custom", icon: ShieldCheck },
   ];
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFilters(draft);
-  }
-
   function exportUsers() {
     downloadCsv("aipq-users.csv", [
       ["Email address", "Assigned role", "Status", "Last sign-in (UTC)"],
@@ -49,6 +44,7 @@ export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]
   return <>
     <PageHeading title="User management" description="Manage system users, assigned roles and access permissions." actions={<>
       <button className="button primary" disabled={!available} onClick={() => setDialog({ mode: "add" })}><Plus size={17} /> Add user</button>
+      <button className="button secondary" disabled={!available} onClick={() => setManagingRoles(true)}><ShieldCheck size={17} /> Add role</button>
       <button className="button secondary" disabled={!available || !filtered.length} onClick={exportUsers}><Download size={16} /> Export CSV</button>
     </>} />
     <div className="user-stats" aria-label="User overview">
@@ -60,19 +56,26 @@ export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]
     <section className="panel user-register" aria-labelledby="all-users-title">
       <div className="panel-heading">
         <div><h2 id="all-users-title">All users <span className="user-count">{accounts.length}</span></h2><p>Manage registered accounts and system access.</p></div>
-        <button className="user-roles-link" disabled={!available} onClick={() => setManagingRoles(true)}><ShieldCheck size={17} /> Roles & permissions</button>
       </div>
-      <form className="user-filters" onSubmit={applyFilters}>
-        <label className="search-box"><Search size={16} aria-hidden="true" /><input aria-label="Search users by email" placeholder="Search by email address" value={draft.query} maxLength={254} onChange={(event) => setDraft({ ...draft, query: event.target.value })} /></label>
-        <select aria-label="Filter by role" value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })}>
-          <option value="">All roles</option>{definitions.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-        </select>
-        <select aria-label="Filter by status" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}>
-          <option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
-        </select>
-        <button className="button primary" disabled={!available}>Apply filters</button>
-        {hasFilters && <button className="user-clear" type="button" onClick={() => { setDraft(emptyFilters); setFilters(emptyFilters); }}>Clear</button>}
-      </form>
+      <div className="certificate-toolbar">
+        <div className="certificate-filter-row">
+          <label className="search-box"><Search size={16} aria-hidden="true" />
+            <input aria-label="Search users by email" placeholder="Search by email address" value={filters.query}
+              maxLength={254} onChange={event => setFilters({ ...filters, query: event.target.value })} />
+          </label>
+          <div className="certificate-status" role="group" aria-label="Filter users by status">
+            {[["", "All"], ["active", "Active"], ["inactive", "Inactive"]].map(([value, label]) =>
+              <button key={value} type="button" aria-pressed={filters.status === value}
+                onClick={() => setFilters({ ...filters, status: value })}>{label}</button>)}
+          </div>
+        </div>
+        <div className="certificate-filter-row">
+          <SearchableSelect label="Filter by role" name="role" placeholder="All roles" value={filters.role}
+            options={[{ value: "", label: "All roles" }, ...definitions.map(role => ({ value: role.id, label: role.name }))]}
+            onChange={role => setFilters({ ...filters, role })} />
+          {hasFilters && <button className="user-clear" type="button" onClick={() => setFilters(emptyFilters)}>Clear filters</button>}
+        </div>
+      </div>
       {!available ? <div className="empty-state" role="alert"><h2>Accounts are temporarily unavailable</h2><p>Refresh to load users and roles again.</p><button className="button secondary" onClick={() => router.refresh()}>Try again</button></div>
         : filtered.length ? <PaginatedTable key={JSON.stringify(filters)} header={<thead><tr>
           <th scope="col">User</th><th scope="col">Assigned role</th><th scope="col">Status</th><th scope="col">Last sign-in (UTC)</th><th scope="col">Actions</th>
