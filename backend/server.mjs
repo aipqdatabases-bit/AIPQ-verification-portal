@@ -5,7 +5,7 @@ import { verify } from "./verification.mjs";
 import { authorizeAdmin, dashboardDetails, readAdminRoute } from "./admin-register.mjs";
 import { changeStaffStatus, createStaff, listUsers, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
 import { InputError, readAudit } from "./admin-data.mjs";
-import { importCertificates, readEditor, writeRegister } from "./admin-workflows.mjs";
+import { importRegisterBatch, readEditor, writeRegister } from "./admin-workflows.mjs";
 
 const maxBodyBytes = 4_096;
 
@@ -76,7 +76,7 @@ async function handleAdmin(request) {
   }
   if (sessionRoute) return signIn(body);
   if (resource === "manage") return writeRegister(body, user.email);
-  if (resource === "import") return importCertificates(body, user.email);
+  if (resource === "import") return importRegisterBatch(body, user.email);
   return method === "PATCH" ? changeStaffStatus(body, user.email) : createStaff(body, user.email);
 }
 

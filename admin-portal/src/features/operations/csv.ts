@@ -6,10 +6,14 @@ export function downloadCsv(filename: string, rows: string[][]) {
     const text = /^[\t\r\n]|^\s*[=+\-@]/.test(value) ? "'" + value : value;
     return '"' + text.replaceAll('"', '""') + '"';
   }).join(",")).join("\r\n");
-  downloadCsvFile(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), filename);
+  downloadImportFile(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), filename, "CSV");
 }
 
 export function downloadCsvFile(blob: Blob, filename: string) {
+  downloadImportFile(blob, filename, "CSV");
+}
+
+export function downloadImportFile(blob: Blob, filename: string, format: string) {
   try {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -17,9 +21,9 @@ export function downloadCsvFile(blob: Blob, filename: string) {
     link.download = filename;
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     link.click();
-    notifyResult("CSV download started.");
+    notifyResult(`${format} download started.`);
   } catch {
-    notifyResult("Could not start the CSV download.", false);
+    notifyResult(`Could not start the ${format} download.`, false);
   }
 }
 

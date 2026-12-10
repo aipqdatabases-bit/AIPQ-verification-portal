@@ -13,6 +13,7 @@
   "dependencies": {
     "@tabler/icons-react": "^3.56.0",
     "clsx": "^2.1.1",
+    "exceljs": "^4.4.0",
     "lucide-react": "0.468.0",
     "motion": "^15.0.2",
     "next": "16.4.6",

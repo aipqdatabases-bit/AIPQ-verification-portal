@@ -10,6 +10,7 @@ import { statusLabel, type EditorRecord, type LiveRegister } from "@/domain/live
 export function ChangeRecordStatus({ register, record }: { register: Exclude<LiveRegister, "programmes">; record: EditorRecord }) {
   const router = useRouter();
   const [status, setStatus] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const outcomes = register === "certificates" ? ["valid", "superseded", "revoked"]
@@ -17,14 +18,16 @@ export function ChangeRecordStatus({ register, record }: { register: Exclude<Liv
 
   async function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || !confirmed) return;
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError("");
     try {
       await adminMutation("manage", {
         register, action: "status", reference: record.reference, version: record.version,
-        status, reason: form.get("reason"), replacement: form.get("replacement"), confirmed: form.get("confirmed") === "on",
+        status, reason: form.get("reason"), replacement: form.get("replacement"), confirmed,
       });
+      setConfirmed(false);
       router.refresh();
     } catch (cause) {
       notifyError(setError, cause instanceof Error ? cause.message : "The status could not be changed.");
@@ -46,10 +49,13 @@ export function ChangeRecordStatus({ register, record }: { register: Exclude<Liv
             {status === "superseded" && <label className="field">Replacement certificate reference<input name="replacement" maxLength={120} required /></label>}
           </div>
           <label className="field">Reason<textarea name="reason" maxLength={500} rows={2} required /></label>
-          <label><input type="checkbox" name="confirmed" required /> I confirm this change to the public verification status.</label>
+          <label>
+            <input type="checkbox" name="confirmed" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} required />
+            {" "}I confirm this change to the public verification status.
+          </label>
         </fieldset>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="button primary" type="submit" disabled={pending}>{pending ? "Saving…" : "Apply status change"}</button>
+        <button className="button primary" type="submit" disabled={pending || !confirmed}>{pending ? "Saving…" : "Apply status change"}</button>
       </form>
     </details>
   );

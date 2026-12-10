@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { appendAudit, dateField, field, InputError, reply, requireInput, transaction } from "./admin-data.mjs";
 import { registerPool } from "./register.mjs";
 import { findProgramme } from "./programmes.mjs";
+import { certificateFormat } from "./identifiers.mjs";
 
 const codePattern = /^[A-Z0-9]+$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -420,44 +421,140 @@ export async function writeRegister(body, actor) {
   }, { serialize: true });
 }
 
-export async function importCertificates(body, actor) {
-  requireInput(Array.isArray(body.rows) && body.rows.length > 0 && body.rows.length <= 250, "Use a CSV with 1 to 250 data rows.");
-  requireInput(body.action === "preview" || body.action === "commit", "Preview or commit a CSV batch.");
+async function importWorkbookCertificate(db, row, reference) {
+  const parts = certificateFormat.exec(reference);
+  requireInput(parts && parts[1].length <= 32 && /[1-9]/.test(parts[3]), "Use AIPQ/PROGRAMME/YEAR/SEQUENCE for the certificate number.");
+  const [, code, year, sequence] = parts;
+  const input = learnerFields(row);
+  requireInput(input.date.slice(0, 4) === year, "The certificate number year must match the award date.");
+  const qualification = field(row.qualification, "certificate name");
+  requireInput(input.overallResult, "Enter an overall result.");
+  requireInput(Array.isArray(row.subjects) && row.subjects.length > 0 && row.subjects.length <= 100, "Enter 1 to 100 subjects.");
+  const subjects = row.subjects.map((subject) => ({
+    name: field(subject?.name, "subject name"),
+    grade: field(subject?.grade, "subject grade", { max: 40 }),
+  }));
+  requireInput(new Set(subjects.map(({ name }) => name.toLowerCase())).size === subjects.length, "Each subject may appear only once per certificate.");
+
+  const programme = await findProgramme(db, code, { allowImported: false });
+  if (programme?.grades.length) {
+    for (const subject of subjects) {
+      requireInput(programme.grades.includes(subject.grade), `Invalid grade for ${subject.name}.`);
+    }
+  }
+  const catalogue = new Map(programme?.subjects.map((subject) => [subject.name.trim().toLowerCase(), subject]));
+  if (catalogue.size) {
+    requireInput(subjects.length === catalogue.size && subjects.every(({ name }) => catalogue.has(name.toLowerCase())),
+      "The transcript subjects must match the registered programme.");
+  }
+  const transcript = subjects.map((subject) => {
+    const configured = catalogue.get(subject.name.toLowerCase());
+    return { ...subject, code: configured?.code ?? null, credits: configured?.credits ?? null };
+  });
+  await db.query(`INSERT INTO aipq.programmes (code, name) VALUES ($1,$2) ON CONFLICT (code) DO NOTHING`, [code, qualification]);
+  await db.query(`INSERT INTO aipq.certificates (reference_program_id, reference_year, reference_sequence,
+    qualification_code, qualification_name, qualification_level, issue_date, learner_name, overall_result,
+    transcript_grade_scale, total_credits, status)
+    VALUES ($1,$2,$3,$1,$4,$5,$6,$7,$8,$9,$10,'valid')`,
+  [code, year, sequence, qualification, programme?.level ?? null, input.date, input.name, input.overallResult,
+    programme?.grades.length ? programme.grades : null, catalogue.size ? transcript.reduce((sum, subject) => sum + subject.credits, 0) : null]);
+  await insertTranscript(db, reference, transcript);
+  return reference;
+}
+
+async function findImportDuplicate(db, register, row, reference) {
+  const [table, id] = recordTargets[register];
+  if (reference) {
+    const parts = /^(.*\/)(\d+)$/.exec(reference);
+    const numericSuffix = parts && register !== "centres";
+    const { rows: [existing] } = await db.query(numericSuffix
+      ? `SELECT ${id} AS reference FROM aipq.${table} WHERE starts_with(upper(${id}), $1)
+        AND substring(${id} FROM length($1) + 1) ~ '^[0-9]+$'
+        AND ltrim(substring(${id} FROM length($1) + 1), '0') = ltrim($2, '0') LIMIT 1`
+      : `SELECT ${id} AS reference FROM aipq.${table} WHERE upper(${id})=$1 LIMIT 1`,
+    numericSuffix ? [parts[1].toUpperCase(), parts[2]] : [reference.toUpperCase()]);
+    if (existing) return existing.reference;
+  }
+  const name = field(row.name, "name");
+  if (register === "centres") {
+    const location = field(row.location, "location");
+    const { rows: [existing] } = await db.query(`SELECT approval_id AS reference FROM aipq.learning_centres
+      WHERE NOT is_demo AND deleted_at IS NULL AND lower(trim(name))=lower($1) AND lower(trim(location))=lower($2) LIMIT 1`, [name, location]);
+    return existing?.reference;
+  }
+  if (register === "memberships") {
+    const email = field(row.email, "email", { optional: true, max: 254 });
+    const level = field(row.level, "membership level");
+    const date = dateField(row.date, "activation date");
+    const { rows: [existing] } = await db.query(`SELECT membership_number AS reference FROM aipq.memberships
+      WHERE NOT is_demo AND deleted_at IS NULL AND lower(trim(membership_level))=lower($1)
+        AND ((lower(trim(name))=lower($2) AND member_since=$3)
+          OR ($4<>'' AND lower(trim(contact_email))=lower($4))) LIMIT 1`, [level, name, date, email]);
+    return existing?.reference;
+  }
+}
+
+export async function importRegisterBatch(body, actor) {
+  const register = body.register ?? "certificates";
+  requireInput(["certificates", "centres", "memberships"].includes(register), "Choose an import register.");
+  requireInput(Array.isArray(body.rows) && body.rows.length > 0 && body.rows.length <= 250, "Use a batch with 1 to 250 records.");
+  requireInput(body.action === "preview" || body.action === "commit", "Validate or commit a batch.");
   const commit = body.action === "commit";
   requireInput(!commit || body.confirmed === true, "Confirm the import.");
+  // Stage successful rows during preview so later rows see the same duplicates as a commit.
   return transaction(async (db) => {
     const results = [];
-    const seen = new Set();
+    const staged = new Map();
     for (const [index, row] of body.rows.entries()) {
-      const result = { row: index + 2 };
-      try {
-        requireInput(!row?.invalidColumns, "The row has a different number of columns from the header.");
-        const reference = field(row?.reference, "reference", { optional: true, max: 120 });
-        if (reference) {
-          const { rowCount } = await db.query("SELECT 1 FROM aipq.certificates WHERE reference_number=$1", [reference]);
-          if (rowCount) {
-            results.push({ ...result, reference, status: "duplicate" });
-            continue;
-          }
-          requireInput(false, "Leave the reference blank to issue a new certificate.");
-        }
-        const input = await prepareIssue(db, row, { imported: true });
-        const fingerprint = createHash("sha256").update(JSON.stringify([input.name.toLowerCase(), input.date,
-          input.programme.reference, input.centre.reference, input.registrar, input.subjects.map(({ grade }) => grade)])).digest("hex");
-        const { rowCount } = await db.query("SELECT 1 FROM aipq.certificates WHERE issue_key=$1", [fingerprint]);
-        if (rowCount || seen.has(fingerprint)) {
-          results.push({ ...result, status: "duplicate" });
-          continue;
-        }
-        seen.add(fingerprint);
-        const created = commit ? await issue(db, input, fingerprint) : undefined;
-        if (created) await appendAudit(db, actor, "certificates", "Certificate imported", created);
-        results.push({ ...result, reference: created, status: commit ? "imported" : "ready" });
-      } catch (error) {
-        if (!(error instanceof InputError)) throw error;
-        results.push({ ...result, status: "error", error: error.message });
+      const result = { index, row: Number.isSafeInteger(row?.line) && row.line >= 2 ? row.line : index + 2 };
+      function duplicateResult(reference, error) {
+        const matchedIndex = commit ? undefined : staged.get(reference);
+        return { ...result, status: "duplicate", reference, error,
+          duplicateSource: matchedIndex === undefined ? "register" : "batch", matchedIndex };
       }
+      await db.query("SAVEPOINT batch_record");
+      try {
+        requireInput(row && typeof row === "object" && !row.invalidColumns, "The row has a different number of columns from the header.");
+        const reference = field(row.reference, "reference", { optional: true, max: 120 });
+        const duplicate = await findImportDuplicate(db, register, row, reference);
+        if (duplicate) {
+          results.push(duplicateResult(duplicate));
+        } else {
+          requireInput(!row.problem, field(row.problem, "row error", { optional: true, max: 500 }));
+          let created;
+          if (register !== "certificates") {
+            created = await save[register](db, { ...row, date: row.date || undefined });
+          } else if (row.workbook === true) {
+            created = await importWorkbookCertificate(db, row, reference);
+          } else {
+            requireInput(!reference, "Leave the reference blank to issue a new certificate from CSV.");
+            const input = await prepareIssue(db, row, { imported: true });
+            const fingerprint = createHash("sha256").update(JSON.stringify([input.name.toLowerCase(), input.date,
+              input.programme.reference, input.centre.reference, input.registrar, input.subjects.map(({ grade }) => grade)])).digest("hex");
+            const { rows: [existing] } = await db.query("SELECT reference_number AS reference FROM aipq.certificates WHERE issue_key=$1", [fingerprint]);
+            if (existing) {
+              results.push(duplicateResult(existing.reference));
+            } else {
+              created = await issue(db, input, fingerprint);
+            }
+          }
+          if (created) {
+            if (commit) await appendAudit(db, actor, register, "Record imported", created);
+            staged.set(created, index);
+            results.push({ ...result, reference: commit ? created : reference, status: commit ? "imported" : "ready" });
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof InputError) && error.code !== "23505") throw error;
+        await db.query("ROLLBACK TO SAVEPOINT batch_record");
+        if (error.status === 409 || error.code === "23505") {
+          results.push(duplicateResult(row.reference, error.message));
+        } else {
+          results.push({ ...result, status: "error", error: error.message });
+        }
+      }
+      await db.query("RELEASE SAVEPOINT batch_record");
     }
     return reply(200, { results });
-  }, { serialize: commit, preview: !commit });
+  }, { serialize: true, preview: !commit });
 }
