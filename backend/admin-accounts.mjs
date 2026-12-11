@@ -162,7 +162,7 @@ export async function createStaff(body, actor) {
     if (!user) return reply(409, { error: "An account already uses that email address." });
     await appendAudit(client, actor, "users", "User account created", email, { role });
     return reply(201, { user });
-  });
+  }, { serialize: true });
 }
 
 export async function changeStaffStatus(body, actor) {
@@ -234,5 +234,36 @@ export async function saveRole(body, actor, editing = false) {
     await appendAudit(client, actor, "users", editing ? "Role updated" : "Role created", name,
       { role: id, permissions: selected, ...(previous ? { previousPermissions: previous.permissions } : {}) });
     return reply(editing ? 200 : 201, { role });
+  }, { serialize: true });
+}
+
+export async function deleteRole({ id, replacementRole }, actor) {
+  requireInput(typeof id === "string" && id.length <= 60, "Choose a valid role.");
+  return transaction(async (client) => {
+    const { rows: [role] } = await client.query("SELECT name, builtin FROM aipq.admin_roles WHERE id = $1", [id]);
+    requireInput(role, "This role no longer exists. Refresh and try again.", 409);
+    requireInput(!role.builtin, "Predefined roles cannot be deleted.", 409);
+
+    const assigned = await client.query("SELECT 1 FROM aipq.admin_users WHERE role = $1 LIMIT 1", [id]);
+    let reassigned = 0;
+    if (assigned.rowCount) {
+      requireInput(typeof replacementRole === "string" && replacementRole.length <= 60 && replacementRole !== id,
+        "Choose a different role for the assigned users.");
+      const replacement = await client.query("SELECT 1 FROM aipq.admin_roles WHERE id = $1", [replacementRole]);
+      requireInput(replacement.rowCount, "Choose an existing replacement role.");
+      const { rows: [result] } = await client.query(`
+        WITH moved AS (
+          UPDATE aipq.admin_users SET role = $2 WHERE role = $1 RETURNING id
+        ), revoked AS (
+          DELETE FROM aipq.admin_sessions WHERE user_id IN (SELECT id FROM moved)
+        )
+        SELECT count(*)::int AS reassigned FROM moved
+      `, [id, replacementRole]);
+      reassigned = result.reassigned;
+    }
+    await client.query("DELETE FROM aipq.admin_roles WHERE id = $1", [id]);
+    await appendAudit(client, actor, "users", "Role deleted", role.name,
+      { role: id, reassigned, ...(reassigned ? { replacementRole } : {}) });
+    return reply(200, { reassigned });
   }, { serialize: true });
 }

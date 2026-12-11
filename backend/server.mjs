@@ -3,7 +3,7 @@ import "./env.mjs";
 import { closeRegisterPool } from "./register.mjs";
 import { verify } from "./verification.mjs";
 import { authorizeAdmin, dashboardDetails, readAdminRoute } from "./admin-register.mjs";
-import { changeStaffStatus, createStaff, listUsers, saveRole, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
+import { changeStaffStatus, createStaff, deleteRole, listUsers, saveRole, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
 import { hasPermission } from "./admin-permissions.mjs";
 import { InputError, readAudit } from "./admin-data.mjs";
 import { importRegisterBatch, readEditor, writeRegister } from "./admin-workflows.mjs";
@@ -35,7 +35,7 @@ function send(response, status, body, headers) {
   response.end(typeof body === "string" ? body : JSON.stringify(body));
 }
 
-const adminOnly = { audit: ["GET"], dashboard: ["GET"], users: ["GET", "POST", "PATCH"], roles: ["POST", "PATCH"], manage: ["GET", "POST"], import: ["POST"] };
+const adminOnly = { audit: ["GET"], dashboard: ["GET"], users: ["GET", "POST", "PATCH"], roles: ["POST", "PATCH", "DELETE"], manage: ["GET", "POST"], import: ["POST"] };
 const operationPermissions = { audit: "audit.read", dashboard: "dashboard.read", users: "users.manage", roles: "users.manage", import: "import.run" };
 const forbidden = () => ({ status: 403, body: { error: "Your role does not allow this operation." } });
 
@@ -59,6 +59,7 @@ async function handleAdmin(request) {
     if (sessionRoute) return { status: 200, body: { user } };
     if (!privileged) return readAdminRoute(url, user);
     if (resource !== "manage" && !hasPermission(user, operationPermissions[resource])) return forbidden();
+    if (resource === "roles" && method !== "PATCH" && user.role !== "admin") return forbidden();
     if (method === "GET") {
       if (resource === "users") return listUsers();
       if (resource === "audit") return readAudit(url);
@@ -87,7 +88,9 @@ async function handleAdmin(request) {
     if (!hasPermission(user, `${body.register ?? "certificates"}.manage`)) return forbidden();
     return importRegisterBatch(body, user.email);
   }
-  if (resource === "roles") return saveRole(body, user.email, method === "PATCH");
+  if (resource === "roles") {
+    return method === "DELETE" ? deleteRole(body, user.email) : saveRole(body, user.email, method === "PATCH");
+  }
   return method === "PATCH" ? changeStaffStatus(body, user.email) : createStaff(body, user.email);
 }
 

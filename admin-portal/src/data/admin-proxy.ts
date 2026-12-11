@@ -3,7 +3,7 @@ import "server-only";
 import { adminConfig, adminError, isAdminOrigin, privateHeaders, readCredentials, sessionToken } from "./admin-access";
 import { callAdminBackend, type Resource } from "./live-server";
 
-export async function proxyAdmin(request: Request, resource: Resource, method: "GET" | "POST" | "PATCH", params?: URLSearchParams) {
+export async function proxyAdmin(request: Request, resource: Resource, method: "GET" | "POST" | "PATCH" | "DELETE", params?: URLSearchParams) {
   const config = adminConfig();
   if (!config) return adminError(503, "Administration is temporarily unavailable.");
   if (method !== "GET" && !isAdminOrigin(request, config)) return adminError(403, "Open the admin portal on its configured address.");

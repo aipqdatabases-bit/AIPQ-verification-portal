@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, Check, ChevronDown, Info, LockKeyhole, Pencil, Plus, ShieldCheck, UserRound, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Info, LockKeyhole, Pencil, Plus, ShieldCheck, Trash2, UserRound, UserRoundPlus } from "lucide-react";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Modal } from "@/components/ui";
 import { notifyError, notifyResult } from "@/components/admin-feedback";
@@ -82,8 +82,10 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
   </Modal>;
 }
 
-export function RoleManager({ roles, users, currentUser, close, saved }: { roles: AccessRole[]; users: StaffAccount[]; currentUser: AdminUser; close: () => void; saved: () => void }) {
-  const [selected, setSelected] = useState<AccessRole | "new" | undefined>("new");
+export function RoleManager({ roles, users, currentUser, close, saved }: { roles: AccessRole[]; users: StaffAccount[]; currentUser: AdminUser; close: () => void; saved: (deletedRole?: string) => void }) {
+  const [selected, setSelected] = useState<AccessRole | "new">();
+  const [deleting, setDeleting] = useState<AccessRole>();
+  const [replacementRole, setReplacementRole] = useState("");
   const [inspecting, setInspecting] = useState<string>();
   const [updates, setUpdates] = useState<AccessRole[]>([]);
   const [pending, setPending] = useState(false);
@@ -93,6 +95,8 @@ export function RoleManager({ roles, users, currentUser, close, saved }: { roles
   // Show saved responses immediately while the server refresh completes.
   const displayed = [...roles.filter((role) => !updates.some((updated) => updated.id === role.id)), ...updates];
   const viewed = displayed.find((role) => role.id === inspecting);
+  const affectedUsers = deleting ? users.filter((user) => user.role === deleting.id) : [];
+  const isAdmin = currentUser.role === "admin";
   const importAvailable = ["certificates.manage", "centres.manage", "memberships.manage"].some((id) => checked.includes(id as Permission));
 
   function openEditor(role: AccessRole | "new") {
@@ -131,10 +135,43 @@ export function RoleManager({ roles, users, currentUser, close, saved }: { roles
     }
   }
 
-  return <Modal title={selected ? editing ? "Edit custom role" : "Create a role" : "Roles & permissions"}
-    subtitle={selected ? "Choose the additional access this role provides." : "Review predefined roles or create a custom set of permissions."}
+  async function remove(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!deleting || pending || (affectedUsers.length > 0 && !replacementRole)) return;
+    setPending(true);
+    setError("");
+    try {
+      await adminMutation("roles", { id: deleting.id, replacementRole }, "DELETE");
+      notifyResult("Role deleted.");
+      saved(deleting.id);
+    } catch (cause) {
+      notifyError(setError, cause instanceof Error ? cause.message : "The role could not be deleted.");
+      saved();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <Modal title={deleting ? "Delete role" : selected ? editing ? "Edit custom role" : "Create a role" : "Roles & permissions"}
+    subtitle={deleting ? deleting.name : selected ? "Choose the additional access this role provides." : "Review roles and their permissions."}
     className="user-dialog user-role-dialog" icon={<span className="user-dialog-icon"><ShieldCheck size={20} /></span>} close={() => { if (!pending) close(); }}>
-    {selected ? <form className="user-dialog-form" onSubmit={submit}>
+    {deleting ? <form className="user-dialog-form" onSubmit={remove} aria-busy={pending}>
+      <div className="user-dialog-body">
+        {affectedUsers.length > 0 ? <>
+          <p>Choose a replacement role for all {affectedUsers.length} assigned {affectedUsers.length === 1 ? "user" : "users"} before deleting this role. Their active sessions will end.</p>
+          <SearchableSelect label="Replacement role" name="replacementRole" value={replacementRole} onChange={setReplacementRole}
+            options={displayed.filter((role) => role.id !== deleting.id).map((role) => ({ value: role.id, label: role.name }))}
+            required disabled={pending} />
+        </> : <p>Permanently delete this role? No users are currently assigned to it.</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </div>
+      <div className="modal-footer">
+        <button className="button secondary" type="button" disabled={pending} onClick={() => setDeleting(undefined)}>Cancel</button>
+        <button className="button user-danger" type="submit" disabled={pending || (affectedUsers.length > 0 && !replacementRole)}>
+          <Trash2 size={16} />{pending ? "Deleting…" : "Delete role"}
+        </button>
+      </div>
+    </form> : selected ? <form className="user-dialog-form" onSubmit={submit}>
       <div className="user-dialog-body" aria-busy={pending}>
         <div className="form-grid user-form-fields">
           <label htmlFor="role-name"><span>Role name <em aria-hidden="true">*</em></span><input id="role-name" name="name" defaultValue={editing?.name} maxLength={60} placeholder="e.g. Certificate manager" required disabled={pending} /></label>
@@ -157,11 +194,16 @@ export function RoleManager({ roles, users, currentUser, close, saved }: { roles
         <div className="user-role-list">{displayed.map((role) => <div className={`user-role-card${inspecting === role.id ? " is-selected" : ""}`} key={role.id}>
           <button className="user-role-summary" type="button" aria-expanded={inspecting === role.id} onClick={() => setInspecting(inspecting === role.id ? undefined : role.id)}><span className="user-dialog-icon"><ShieldCheck size={18} /></span><span><strong>{role.name}<small>{role.builtin ? "Predefined" : "Custom"}</small></strong><span>{users.filter((user) => user.role === role.id).length} assigned users · {role.permissions.length ? `${role.permissions.length} additional permissions` : "Read-only access"}</span></span><ChevronDown size={15} aria-hidden="true" /></button>
           {!role.builtin && <button className="icon-button" type="button" aria-label={`Edit ${role.name} role`} title={currentUser.role === role.id ? "You cannot edit your own assigned role." : "Edit custom role"} disabled={currentUser.role === role.id} onClick={() => openEditor(role)}><Pencil /></button>}
+          {isAdmin && !role.builtin && <button className="icon-button" type="button" aria-label={`Delete ${role.name} role`} title="Delete custom role" onClick={() => {
+            setError("");
+            setReplacementRole("");
+            setDeleting(role);
+          }}><Trash2 /></button>}
         </div>)}</div>
         {viewed && <AccessPreview role={viewed} />}
-        <p className="user-field-hint"><LockKeyhole size={13} /> Predefined roles are fixed. Create a custom role to choose different permissions.</p>
+        <p className="user-field-hint"><LockKeyhole size={13} /> Administrator and Staff are protected roles.</p>
       </div>
-      <div className="modal-footer"><button className="button secondary" type="button" onClick={close}>Done</button><button className="button primary" type="button" onClick={() => openEditor("new")}><Plus size={16} /> Create role</button></div>
+      <div className="modal-footer"><button className="button secondary" type="button" onClick={close}>Done</button>{isAdmin && <button className="button primary" type="button" onClick={() => openEditor("new")}><Plus size={16} /> Create role</button>}</div>
     </>}
   </Modal>;
 }

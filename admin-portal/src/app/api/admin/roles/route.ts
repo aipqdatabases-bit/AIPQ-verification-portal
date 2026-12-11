@@ -7,3 +7,7 @@ export function POST(request: Request) {
 export function PATCH(request: Request) {
   return proxyAdmin(request, "roles", "PATCH");
 }
+
+export function DELETE(request: Request) {
+  return proxyAdmin(request, "roles", "DELETE");
+}

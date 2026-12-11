@@ -44,7 +44,7 @@ export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]
   return <>
     <PageHeading title="User management" description="Manage system users, assigned roles and access permissions." actions={<>
       <button className="button primary" disabled={!available} onClick={() => setDialog({ mode: "add" })}><Plus size={17} /> Add user</button>
-      <button className="button secondary" disabled={!available} onClick={() => setManagingRoles(true)}><ShieldCheck size={17} /> Add role</button>
+      <button className="button secondary" disabled={!available} onClick={() => setManagingRoles(true)}><ShieldCheck size={17} /> Manage roles</button>
       <button className="button secondary" disabled={!available || !filtered.length} onClick={exportUsers}><Download size={16} /> Export CSV</button>
     </>} />
     <div className="user-stats" aria-label="User overview">
@@ -104,6 +104,12 @@ export function LiveTeam({ users, roles, currentUser }: { users?: StaffAccount[]
     </section>
     <p className="user-page-note"><LockKeyhole size={14} /> Your own account and the primary administrator are protected from changes here.</p>
     {dialog && <UserDialog state={dialog} roles={definitions} close={() => setDialog(undefined)} saved={() => { setDialog(undefined); router.refresh(); }} />}
-    {managingRoles && <RoleManager roles={definitions} users={accounts} currentUser={currentUser} close={() => setManagingRoles(false)} saved={() => router.refresh()} />}
+    {managingRoles && <RoleManager roles={definitions} users={accounts} currentUser={currentUser} close={() => setManagingRoles(false)} saved={(deletedRole) => {
+      if (deletedRole) {
+        setManagingRoles(false);
+        setFilters((previous) => previous.role === deletedRole ? { ...previous, role: "" } : previous);
+      }
+      router.refresh();
+    }} />}
   </>;
 }
