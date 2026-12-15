@@ -37,7 +37,11 @@ test("user management persists roles and enforces access through the HTTP API", 
   assert.match((await run(process.execPath, ["db/migrate.mjs"], { cwd: backendDirectory, env, timeout: 45_000, windowsHide: true })).stdout, /No pending migrations/);
   backend = spawn(process.execPath, ["--import", "./tests/mock-mail.mjs", "server.mjs"], { cwd: backendDirectory, env, stdio: ["ignore", "pipe", "inherit", "ipc"], windowsHide: true });
   const mail = new Map();
-  backend.on("message", ({ email, code }) => mail.set(email, code));
+  const recoveryMail = new Map();
+  backend.on("message", ({ email, code, purpose }) => {
+    if (purpose) recoveryMail.set(email, { purpose, code });
+    else mail.set(email, code);
+  });
   let port;
   for await (const chunk of backend.stdout.iterator({ destroyOnReturn: false })) {
     port = chunk.toString().match(/listening on port (\d+)/)?.[1];
@@ -242,9 +246,92 @@ test("user management persists roles and enforces access through the HTTP API", 
     await patch({ email, newEmail: "changed@example.com" });
     await post({ email: "changed@example.com", password }, 202);
   });
+  const recover = (body, status) => request("recovery", { method: "POST", body, status });
+  const startReset = (email, status = 202) => recover({ action: "request", email }, status);
+  const verifyReset = (challenge, code, status = 200) => recover({ action: "verify", challenge, code }, status);
+  async function readRecoveryMail(email, purpose = "reset") {
+    for (let i = 0; i < 100 && recoveryMail.get(email)?.purpose !== purpose; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(recoveryMail.get(email)?.purpose, purpose);
+    return recoveryMail.get(email).code;
+  }
+  await t.test("recovery is separate from sign-in and revokes sessions and grants", async () => {
+    const email = "recover@example.com";
+    await create({ email });
+    const oldToken = await login(email);
+    const { challenge } = await startReset(email);
+    const code = await readRecoveryMail(email);
+    await startReset(email, 429);
+    await post({ action: "verify", challenge, code }, 410);
+    const { grant } = await verifyReset(challenge, code);
+    await verifyReset(challenge, code, 410);
+    await request("session", { token: grant, status: 401 });
+    const reset = { action: "reset", challenge, grant, password, confirmation: password };
+    await recover(reset, 409);
+    await recover({ ...reset, confirmation: "wrong" }, 400);
+    const replacement = randomBytes(20).toString("hex");
+    const valid = { ...reset, password: replacement, confirmation: replacement };
+    await recover({ ...valid, grant: randomBytes(32).toString("hex") }, 410);
+    await recover(valid, 204);
+    await recover(valid, 410);
+    await readRecoveryMail(email, "changed");
+    await request("session", { token: oldToken, status: 401 });
+    await post({ email, password }, 401);
+    await post({ email, password: replacement }, 201);
+  });
+  await t.test("recovery handles unknown and disabled users uniformly and limits guesses", async () => {
+    for (const email of ["unknown@example.com", "staff@example.com", "bounce@example.com"]) {
+      const pending = await startReset(email);
+      assert.deepEqual(Object.keys(pending).sort(), ["challenge", "expiresAt", "maskedEmail"]);
+      assert.equal(recoveryMail.has(email), false);
+      for (let i = 1; i <= 5; i++) await verifyReset(pending.challenge, "000000", i === 5 ? 410 : 422);
+      await startReset(email, 429);
+    }
+  });
+  await t.test("invalidates previous codes on resend, expires grants and verifies pending accounts", async () => {
+    const email = "pending@example.com";
+    await create({ email });
+    const initial = await post({ email, password }, 202);
+    await verifyReset(initial.challenge, mail.get(email), 410);
+    const advance = () => db.exec("UPDATE aipq.admin_password_recovery SET created_at = created_at - interval '61 seconds'");
+    const first = await startReset(email);
+    const code = await readRecoveryMail(email);
+    recoveryMail.delete(email);
+    await advance();
+    const second = await startReset(email);
+    await verifyReset(first.challenge, code, 410);
+    const { grant } = await verifyReset(second.challenge, await readRecoveryMail(email));
+    await db.exec("UPDATE aipq.admin_password_recovery SET expires_at = now()");
+    const replacement = randomBytes(20).toString("hex");
+    const reset = { action: "reset", password: replacement, confirmation: replacement };
+    await recover({ ...reset, challenge: second.challenge, grant }, 410);
+    await advance();
+    recoveryMail.delete(email);
+    const { challenge } = await startReset(email);
+    const verified = await verifyReset(challenge, await readRecoveryMail(email));
+    await recover({ ...reset, challenge, grant: verified.grant }, 204);
+    await post({ action: "verify", challenge: initial.challenge, code: mail.get(email) }, 410);
+    await post({ email, password: replacement }, 201);
+  });
+  await t.test("account edits invalidate grants and IP limits apply across different addresses", async () => {
+    const email = "edited@example.com";
+    await create({ email });
+    const { challenge } = await startReset(email);
+    const { grant } = await verifyReset(challenge, await readRecoveryMail(email));
+    await patch({ email, active: false });
+    await patch({ email, active: true });
+    const secret = randomBytes(20).toString("hex");
+    await recover({ action: "reset", challenge, grant, password: secret, confirmation: secret }, 410);
+    const ip = "192.0.2.1";
+    for (let i = 0; i <= 20; i++) {
+      await recover({ action: "request", email: `unknown-${i}@example.com`, ip }, i === 20 ? 429 : 202);
+    }
+  });
   await t.test("records user and role changes without storing passwords in audit history", async () => {
     const audit = await db.query("SELECT event FROM aipq.admin_audit WHERE event->>'register' = 'users'");
     const actions = audit.rows.map(({ event }) => event.action);
+    for (const action of ["Password reset requested", "Recovery code verified", "Password reset completed", "Password change notification sent"]) assert.ok(actions.includes(action), action);
     for (const action of ["Email verified", "Incorrect verification code", "Verification delivery failed"]) assert.ok(actions.includes(action), action);
     for (const action of ["Role created", "Role updated", "Role deleted", "User account created", "User account updated"]) assert.ok(actions.includes(action), action);
     assert.ok(!JSON.stringify(audit.rows).includes(password));

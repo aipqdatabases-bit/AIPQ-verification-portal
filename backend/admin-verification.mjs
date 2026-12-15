@@ -13,12 +13,32 @@ export async function retireChallenges(client, userId) {
     WHERE user_id = $1 AND consumed_at IS NULL`, [userId]);
 }
 
+export function mailConfig() {
+  const { ADMIN_EMAIL_RELAY_URL: url, ADMIN_EMAIL_RELAY_TOKEN: token, ADMIN_EMAIL_CODE_KEY: key } = process.env;
+  if (!secret(token) || !secret(key) || token === key || !URL.canParse(url)) return null;
+  const endpoint = new URL(url);
+  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) return null;
+  return { endpoint, token, key };
+}
+
+export async function sendAccountMail({ endpoint, token }, message) {
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(12_000),
+      headers: { "Content-Type": "application/json", "X-Verification-Token": token },
+      body: JSON.stringify(message),
+    });
+    await response.body?.cancel();
+    return response.status === 204;
+  } catch {
+    return false;
+  }
+}
+
 // Serialize issuance on the account. Only contact SMTP after releasing the lock.
 async function issue(client, user) {
-  const { ADMIN_EMAIL_RELAY_URL: url, ADMIN_EMAIL_RELAY_TOKEN: token, ADMIN_EMAIL_CODE_KEY: key } = process.env;
-  if (!secret(token) || !secret(key) || token === key || !URL.canParse(url)) return unavailable();
-  const endpoint = new URL(url);
-  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) return unavailable();
+  const config = mailConfig();
+  if (!config) return unavailable();
 
   const { rows: [limit] } = await client.query(`
     SELECT ceil(extract(epoch FROM greatest(
@@ -41,18 +61,8 @@ async function issue(client, user) {
   await appendAudit(client, user.email, "users", "Email verification requested", user.email);
 
   return async function deliver() {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(12_000),
-        headers: { "Content-Type": "application/json", "X-Verification-Token": token },
-        body: JSON.stringify({ email: user.email, code }),
-      });
-      await response.body?.cancel();
-      if (response.status === 204) {
-        return reply(202, { challenge, maskedEmail: user.email.replace(/^(.).*@/, "$1***@"), expiresAt: record.expires_at });
-      }
-    } catch {
-      // Do not log the request or SMTP details.
+    if (await sendAccountMail(config, { email: user.email, code })) {
+      return reply(202, { challenge, maskedEmail: user.email.replace(/^(.).*@/, "$1***@"), expiresAt: record.expires_at });
     }
     await transaction(async (db) => {
       await db.query("UPDATE aipq.admin_email_verifications SET consumed_at = now() WHERE id = $1", [id]);

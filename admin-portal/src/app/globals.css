@@ -752,9 +752,24 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .login-form .verification-code { font: 600 26px/1.5 monospace; text-align: center; letter-spacing: .45em; padding-left: calc(12px + .45em); }
 .verification-time { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .verification-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
-.verification-actions button { font-size: 14px; font-weight: 600; padding: 10px 0; }
-.verification-actions button:disabled { color: var(--muted); cursor: default; }
-.verification-actions button:enabled:hover { text-decoration: underline; }
+.verification-resend { background: transparent; border: 0; font-size: 14px; font-weight: 600; padding: 10px 0; }
+.verification-resend:disabled { color: var(--muted); opacity: 1; }
+.verification-resend:enabled:hover { text-decoration: underline; }
+.login-password-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.login-password-label button { border: 0; background: none; padding: 0; color: var(--blue); font-size: 14px; font-weight: 650; }
+.login-password-label button:hover { text-decoration: underline; }
+.reset-field { position: relative; }
+.reset-field input { padding-right: 46px; }
+.reset-field button { position: absolute; inset: 2px 2px 2px auto; width: 42px; display: grid; place-items: center; background: transparent; border: 0; border-radius: 6px; color: var(--muted); }
+.reset-field button:hover { background: var(--canvas); color: var(--navy); }
+.password-hint { font-size: 14px; color: var(--muted); }
+.password-hint.met { color: #226546; }
+.login-description strong { overflow-wrap: anywhere; }
+.reset-success { color: #226546; margin-top: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+  .login-step { animation: login-step-in .18s ease-out; }
+  @keyframes login-step-in { from { opacity: 0; transform: translateY(4px); } }
+}
 .live-account { min-width: 0; display: flex; align-items: center; gap: 8px; }
 .live-account-email { max-width: min(18vw, 205px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; }
 .team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }

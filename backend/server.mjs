@@ -5,6 +5,7 @@ import { verify } from "./verification.mjs";
 import { authorizeAdmin, dashboardDetails, readAdminRoute } from "./admin-register.mjs";
 import { changeStaffStatus, createStaff, deleteRole, listUsers, saveRole, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
 import { hasPermission } from "./admin-permissions.mjs";
+import { recoverPassword } from "./admin-recovery.mjs";
 import { InputError, readAudit } from "./admin-data.mjs";
 import { importRegisterBatch, readEditor, writeRegister } from "./admin-workflows.mjs";
 
@@ -43,8 +44,9 @@ async function handleAdmin(request) {
   const url = new URL(request.url, "http://localhost");
   const resource = url.pathname.slice("/api/admin/".length);
   const sessionRoute = resource === "session";
+  const recoveryRoute = resource === "recovery";
   const privileged = Object.hasOwn(adminOnly, resource);
-  const allowed = sessionRoute ? ["GET", "POST", "DELETE"] : privileged ? adminOnly[resource] : ["GET"];
+  const allowed = recoveryRoute ? ["POST"] : sessionRoute ? ["GET", "POST", "DELETE"] : privileged ? adminOnly[resource] : ["GET"];
   const method = request.method;
   if (!allowed.includes(method)) {
     return { status: 405, body: { error: "Method not allowed." }, headers: { Allow: allowed.join(", ") } };
@@ -53,7 +55,7 @@ async function handleAdmin(request) {
   const token = request.headers["x-aipq-admin-session"];
   if (sessionRoute && method === "DELETE") return signOut(token);
   let user;
-  if (!(sessionRoute && method === "POST")) {
+  if (!recoveryRoute && !(sessionRoute && method === "POST")) {
     user = await sessionUser(token);
     if (!user) return { status: 401, body: { error: "Sign in to continue." } };
     if (sessionRoute) return { status: 200, body: { user } };
@@ -80,6 +82,7 @@ async function handleAdmin(request) {
     return { status: 400, body: { error: "Enter a valid request." } };
   }
   if (sessionRoute) return signIn(body);
+  if (recoveryRoute) return recoverPassword(body);
   if (resource === "manage") {
     if (!hasPermission(user, `${body.register}.manage`)) return forbidden();
     return writeRegister(body, user.email);

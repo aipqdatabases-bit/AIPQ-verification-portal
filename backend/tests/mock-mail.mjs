@@ -8,9 +8,15 @@ process.env.ADMIN_EMAIL_CODE_KEY = randomBytes(32).toString("hex");
 globalThis.fetch = async (url, options) => {
   assert.equal(String(url), process.env.ADMIN_EMAIL_RELAY_URL);
   assert.equal(options.headers["X-Verification-Token"], process.env.ADMIN_EMAIL_RELAY_TOKEN);
-  const { email, code } = JSON.parse(options.body);
+  const { email, code, purpose, changedAt } = JSON.parse(options.body);
+  if (purpose === "changed") {
+    assert.ok(Date.parse(changedAt));
+    assert.equal(code, undefined);
+    process.send({ email, purpose });
+    return new Response(null, { status: 204 });
+  }
   assert.match(code, /^\d{6}$/);
   if (email === "bounce@example.com") return new Response(null, { status: 502 });
-  process.send({ email, code });
+  process.send({ email, code, purpose });
   return new Response(null, { status: 204 });
 };

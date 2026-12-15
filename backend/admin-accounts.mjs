@@ -5,7 +5,7 @@ import { appendAudit, requireInput, transaction } from "./admin-data.mjs";
 import { permissions } from "./admin-permissions.mjs";
 import { beginVerification, continueVerification, retireChallenges } from "./admin-verification.mjs";
 
-const bootstrapEmail = "aipqdatabases@gmail.com";
+export const bootstrapEmail = "aipqdatabases@gmail.com";
 const sessionSeconds = 8 * 60 * 60;
 const attemptSeconds = 15 * 60;
 const maxAttempts = 10;
@@ -19,29 +19,29 @@ export function validSecret(value) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
-function digest(value) {
+export function digest(value) {
   return createHash("sha256").update(value).digest();
 }
 
-function normalizeEmail(value) {
+export function normalizeEmail(value) {
   if (typeof value !== "string" || value.length > 254) return null;
   const email = value.trim().toLowerCase();
   return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email) ? email : null;
 }
 
-function validPassword(value) {
+export function validPassword(value) {
   if (typeof value !== "string" || value.length > 256) return false;
   const length = Array.from(value).length;
   return length >= 15 && length <= 128;
 }
 
-async function hashPassword(password) {
+export async function hashPassword(password) {
   const salt = randomBytes(16);
   const key = await deriveKey(password, salt, 64, scryptOptions);
   return `scrypt-v1.${salt.toString("hex")}.${key.toString("hex")}`;
 }
 
-async function matchesPassword(password, storedHash) {
+export async function matchesPassword(password, storedHash) {
   const parts = storedHash?.match(/^scrypt-v1\.([a-f0-9]{32})\.([a-f0-9]{128})$/);
   const salt = parts ? Buffer.from(parts[1], "hex") : dummySalt;
   const key = parts ? Buffer.from(parts[2], "hex") : dummyKey;
@@ -199,6 +199,7 @@ export async function changeStaffStatus(body, actor) {
     if (!user.active || role !== previous.role || newEmail !== email || passwordHash) {
       await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
       await retireChallenges(client, user.id);
+      await client.query("UPDATE aipq.admin_password_recovery SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL", [user.id]);
     }
     const changes = { previousRole: previous.role, role, active: user.active, email: newEmail, passwordReset: Boolean(passwordHash) };
     await appendAudit(client, actor, "users", "User account updated", email, changes);
