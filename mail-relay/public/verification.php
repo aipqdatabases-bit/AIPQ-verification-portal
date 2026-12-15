@@ -42,14 +42,34 @@ try {
     $code = $data['code'] ?? null;
     $purpose = $data['purpose'] ?? 'login';
     if (!is_string($email) || strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)
-        || !in_array($purpose, ['login', 'reset', 'changed'], true)
-        || ($purpose !== 'changed' && (!is_string($code) || !preg_match('/\A[0-9]{6}\z/', $code)))) {
+        || !in_array($purpose, ['login', 'reset', 'changed', 'welcome'], true)
+        || (in_array($purpose, ['login', 'reset'], true) && (!is_string($code) || !preg_match('/\A[0-9]{6}\z/', $code)))) {
         finishVerification(400);
     }
 
     $codeBlock = '';
     $codeText = '';
-    if ($purpose === 'changed') {
+    if ($purpose === 'welcome') {
+        $password = $data['password'] ?? null;
+        if (!is_string($password) || !preg_match('/\A[A-HJ-NP-Za-km-np-z2-9!@#$%&*?]{20}\z/', $password)) {
+            finishVerification(400);
+        }
+        $portal = 'https://registraroffice.aipqusa.com/login';
+        $safeEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
+        $safePassword = htmlspecialchars($password, ENT_QUOTES, 'UTF-8');
+        $subject = 'Your AIPQ Administration Portal account';
+        $title = 'Welcome to AIPQ';
+        $intro = 'Your administrator created an account for you. Use these details to sign in.';
+        $codeBlock = <<<HTML
+        <div style="padding:16px;background:#f3f6fb;overflow-wrap:anywhere">
+          <b>Email address</b><br>$safeEmail<br><br>
+          <b>Initial password</b><br><code style="font-size:16px">$safePassword</code>
+        </div>
+        <p><a href="$portal" style="display:inline-block;padding:12px 18px;background:#112848;color:#fff;text-decoration:none;border-radius:6px">Sign in to AIPQ</a></p>
+        HTML;
+        $codeText = "\r\n\r\nSign in at $portal\r\nEmail address: $email\r\nInitial password: $password";
+        $warning = 'We will email you a verification code when you first sign in. Change your password after signing in and delete this email. If you were not expecting an account, contact your administrator.';
+    } elseif ($purpose === 'changed') {
         $timestamp = $data['changedAt'] ?? null;
         if (!is_string($timestamp) || !preg_match('/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\z/', $timestamp)) {
             finishVerification(400);

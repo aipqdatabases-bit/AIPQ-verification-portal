@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { registerPool } from "./register.mjs";
 import { appendAudit, requireInput, transaction } from "./admin-data.mjs";
 import { permissions } from "./admin-permissions.mjs";
-import { beginVerification, continueVerification, retireChallenges } from "./admin-verification.mjs";
+import { beginVerification, continueVerification, mailConfig, retireChallenges, sendAccountMail } from "./admin-verification.mjs";
 
 export const bootstrapEmail = "aipqdatabases@gmail.com";
 const sessionSeconds = 8 * 60 * 60;
@@ -153,8 +153,12 @@ export async function createStaff(body, actor) {
   const email = normalizeEmail(body?.email);
   if (!email) return reply(400, { error: "Enter a valid email address." });
   if (!validPassword(body?.password)) return reply(400, { error: "Use a password of 15 to 128 characters." });
+  const sendLogin = body.sendLogin === true;
+  if (sendLogin && !/^[A-HJ-NP-Za-km-np-z2-9!@#$%&*?]{20}$/.test(body.password)) {
+    return reply(400, { error: "Generate an initial password before emailing sign-in details." });
+  }
   const passwordHash = await hashPassword(body.password);
-  return transaction(async (client) => {
+  const created = await transaction(async (client) => {
     const role = body.role ?? "staff";
     requireInput(typeof role === "string" && role.length <= 60, "Choose a valid role.");
     const selected = await client.query("SELECT id FROM aipq.admin_roles WHERE id = $1", [role]);
@@ -167,6 +171,15 @@ export async function createStaff(body, actor) {
     await appendAudit(client, actor, "users", "User account created", email, { role });
     return reply(201, { user });
   }, { serialize: true });
+  if (created.status !== 201 || !sendLogin) return created;
+
+  // Send only after commit. A delivery failure must not turn a successful insert into a retry.
+  const config = mailConfig();
+  const accepted = config && await sendAccountMail(config, { purpose: "welcome", email, password: body.password });
+  const delivery = accepted ? "accepted" : "unconfirmed";
+  await transaction(client => appendAudit(client, actor, "users", "Sign-in details email", email, { delivery }))
+    .catch(() => console.error("Could not record sign-in email status."));
+  return reply(201, { ...created.body, delivery });
 }
 
 export async function changeStaffStatus(body, actor) {

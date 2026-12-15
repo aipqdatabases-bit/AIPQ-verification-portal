@@ -38,8 +38,10 @@ test("user management persists roles and enforces access through the HTTP API", 
   backend = spawn(process.execPath, ["--import", "./tests/mock-mail.mjs", "server.mjs"], { cwd: backendDirectory, env, stdio: ["ignore", "pipe", "inherit", "ipc"], windowsHide: true });
   const mail = new Map();
   const recoveryMail = new Map();
+  const welcomeMail = [];
   backend.on("message", ({ email, code, purpose }) => {
-    if (purpose) recoveryMail.set(email, { purpose, code });
+    if (purpose === "welcome") welcomeMail.push(email);
+    else if (purpose) recoveryMail.set(email, { purpose, code });
     else mail.set(email, code);
   });
   let port;
@@ -367,6 +369,25 @@ test("user management persists roles and enforces access through the HTTP API", 
     await post({ email, password: next }, 201);
     assert.equal((await session(token)).email, adminEmail);
     for (let i = 0; i < 6; i++) await change(fresh.token, { ...body, currentPassword: "wrong" }, i === 5 ? 429 : 422);
+  });
+  await t.test("emails generated credentials only on opted-in successful creation", async () => {
+    const generated = "Abcde2345!Abcde6789&";
+    const email = "welcome@example.com";
+    const body = { email, password: generated, sendLogin: true };
+    await create({ ...body, password: "a manual passphrase" }, 400);
+    await create({ ...body, email: "no-welcome@example.com", sendLogin: false });
+    assert.deepEqual(welcomeMail, []);
+    const result = await create({ ...body, email: email.toUpperCase() });
+    assert.deepEqual(result, { user: { email, role: "staff" }, delivery: "accepted" });
+    await create(body, 409);
+    assert.deepEqual(welcomeMail, [email]);
+    const failed = await create({ ...body, email: "failed-welcome@example.com" });
+    assert.equal(failed.delivery, "unconfirmed");
+    await create({ ...body, email: "failed-welcome@example.com" }, 409);
+    assert.deepEqual(welcomeMail, [email, "failed-welcome@example.com"]);
+    await post({ email, password: generated }, 202);
+    const audit = await db.query("SELECT event FROM aipq.admin_audit WHERE event->>'target' = $1", [email]);
+    assert.ok(!JSON.stringify(audit.rows).includes(generated));
   });
   await t.test("records user and role changes without storing passwords in audit history", async () => {
     const audit = await db.query("SELECT event FROM aipq.admin_audit WHERE event->>'register' = 'users'");

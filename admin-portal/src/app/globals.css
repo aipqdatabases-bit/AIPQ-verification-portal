@@ -843,6 +843,10 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .initial-password-input > div { display: flex; position: absolute; inset: 0 3px 0 auto; align-items: center; }
 .initial-password-input .icon-button { border: 0; background: transparent; }
 .initial-password-input .icon-button:hover:enabled { background: var(--canvas); color: var(--navy); }
+.user-form-fields .email-login-option { grid-template-columns: auto 1fr; gap: 9px; align-items: start; cursor: pointer; }
+.email-login-option input[type="checkbox"] { width: 16px; min-height: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--navy); cursor: inherit; }
+.email-login-option:has(input:disabled) { cursor: default; color: var(--muted); }
+.email-login-option small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); }
 .user-field-hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .user-form-fields .user-field-hint { margin-top: -9px; }
 .user-field-hint svg { vertical-align: -2px; margin-right: 4px; }

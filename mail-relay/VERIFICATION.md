@@ -19,6 +19,14 @@
 
 ## Operations
 
+### Optional new-account email
+
+Upload the current `public/verification.php` to `public_html/report-mail/verification.php` before deploying the backend and portal. This adds the `welcome` template using the existing mailbox and relay token. The sign-in link points to https://registraroffice.aipqusa.com/login.
+
+In Add a user, generate a password and select **Email sign-in details and generated password**. Check the recipient carefully. The password remains readable in the recipient’s mailbox until deleted and stays valid until changed. For separate delivery, leave the box unchecked and share the password privately. Manual password edits turn the checkbox off.
+
+Only successful new accounts trigger a send. The audit log records the relay outcome without the password. Acceptance means the mail server accepted the message. If delivery is unconfirmed, check cPanel delivery tracking before arranging a password reset. Never log relay request bodies.
+
 ### Password recovery rollout
 
 1. Replace only `public_html/report-mail/verification.php` with the latest [relay](public/verification.php). Keep the private config and Composer installation. The relay accepts existing login messages plus the fixed `reset` and `changed` templates. An older relay sends the wrong subject and rejects change notifications.

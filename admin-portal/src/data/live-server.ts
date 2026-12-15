@@ -26,7 +26,7 @@ export async function callAdminBackend(config: AdminConfig, resource: Resource |
       headers,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(resource === "import" ? 60_000 : resource === "session" && options.method === "POST" ? 16_000 : 10_000),
+      signal: AbortSignal.timeout(resource === "import" ? 60_000 : (resource === "session" || resource === "users") && options.method === "POST" ? 16_000 : 10_000),
     });
     if (response.status !== 404 || resource !== "session") return response;
     await response.body?.cancel();

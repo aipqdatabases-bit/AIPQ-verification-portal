@@ -23,9 +23,11 @@ function generatePassword() {
   return password;
 }
 
-function InitialPassword({ pending }: { pending: boolean }) {
-  const [password, setPassword] = useState("");
+function InitialPassword({ pending, createdPassword }: { pending: boolean; createdPassword?: string }) {
+  const [password, setPassword] = useState(createdPassword ?? "");
   const [visible, setVisible] = useState(false);
+  const [generated, setGenerated] = useState(false);
+  const [sendLogin, setSendLogin] = useState(false);
   const VisibilityIcon = visible ? EyeOff : Eye;
 
   async function copyPassword() {
@@ -38,31 +40,47 @@ function InitialPassword({ pending }: { pending: boolean }) {
   }
 
   return (
-    <div className="initial-password">
-      <div className="initial-password-heading">
-        <label htmlFor="user-password"><span>Initial password <em aria-hidden="true">*</em></span></label>
-        <button type="button" disabled={pending} onClick={() => {
-          setPassword(generatePassword());
-          setVisible(false);
-          notifyResult("Password generated. Copy it before adding the user.");
-        }}>
-          <RefreshCw size={13} aria-hidden="true" /> Generate password
-        </button>
-      </div>
-      <div className="initial-password-input">
-        <input id="user-password" name="password" type={visible ? "text" : "password"} autoComplete="new-password"
-          minLength={15} maxLength={256} required disabled={pending} aria-describedby="user-password-hint"
-          placeholder="Create an initial password" value={password} onChange={event => setPassword(event.target.value)} />
-        <div>
-          <button className="icon-button" type="button" disabled={pending || !password} onClick={() => setVisible(!visible)}
-            aria-label={visible ? "Hide password" : "Show password"} title={visible ? "Hide password" : "Show password"}>
-            <VisibilityIcon aria-hidden="true" />
-          </button>
-          <button className="icon-button" type="button" disabled={pending || !password} onClick={copyPassword}
-            aria-label="Copy password" title="Copy password"><Copy aria-hidden="true" /></button>
+    <>
+      <div className="initial-password">
+        <div className="initial-password-heading">
+          <label htmlFor="user-password"><span>Initial password{!createdPassword && <em aria-hidden="true"> *</em>}</span></label>
+          {!createdPassword && <button type="button" disabled={pending} onClick={() => {
+            setPassword(generatePassword());
+            setGenerated(true);
+            setVisible(false);
+            notifyResult("Password generated.");
+          }}>
+            <RefreshCw size={13} aria-hidden="true" /> Generate password
+          </button>}
+        </div>
+        <div className="initial-password-input">
+          <input id="user-password" name="password" type={visible ? "text" : "password"} autoComplete="new-password"
+            minLength={15} maxLength={256} required={!createdPassword} readOnly={!!createdPassword} disabled={pending} aria-describedby="user-password-hint"
+            placeholder="Create an initial password" value={password} onChange={event => {
+              setPassword(event.target.value);
+              setGenerated(false);
+              setSendLogin(false);
+            }} />
+          <div>
+            <button className="icon-button" type="button" disabled={pending || !password} onClick={() => setVisible(!visible)}
+              aria-label={visible ? "Hide password" : "Show password"} title={visible ? "Hide password" : "Show password"}>
+              <VisibilityIcon aria-hidden="true" />
+            </button>
+            <button className="icon-button" type="button" disabled={pending || !password} onClick={copyPassword}
+              aria-label="Copy password" title="Copy password"><Copy aria-hidden="true" /></button>
+          </div>
         </div>
       </div>
-    </div>
+      <p id="user-password-hint" className="user-field-hint">{createdPassword ? "This password won’t be shown again after you close this dialog." : "Use 15 to 128 characters."}</p>
+      {!createdPassword && <label className="email-login-option">
+        <input type="checkbox" name="sendLogin" checked={sendLogin} disabled={!generated || pending}
+          onChange={event => setSendLogin(event.target.checked)} />
+        <span>Email sign-in details and generated password
+          <small>{generated ? "Check the email address carefully. The password will be visible in the email."
+            : "Select Generate password to enable this option."}</small>
+        </span>
+      </label>}
+    </>
   );
 }
 
@@ -70,6 +88,7 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
   const { mode, user } = state;
   const [roleId, setRoleId] = useState(user?.role ?? "staff");
   const [pending, setPending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<{ email: string; password: string }>();
   const [error, setError] = useState("");
   const role = roles.find((item) => item.id === roleId);
   const adding = mode === "add";
@@ -81,19 +100,29 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || unconfirmed) return;
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError("");
     try {
       if (adding) {
-        await adminMutation("users", { email: form.get("email"), password: form.get("password"), role: roleId });
+        const sendLogin = form.has("sendLogin");
+        const email = String(form.get("email"));
+        const password = String(form.get("password"));
+        const result = await adminMutation<{ delivery?: string }>("users", {
+          email, password, role: roleId, sendLogin,
+        });
+        if (sendLogin && result.delivery !== "accepted") {
+          setUnconfirmed({ email, password });
+          return;
+        }
+        notifyResult(sendLogin ? "User created. Sign-in details sent." : "User account created.");
       } else if (user) {
         const changes = mode === "role" ? { role: roleId } : status ? { active: !user.active }
           : { newEmail: form.get("email"), ...(form.get("password") ? { password: form.get("password") } : {}) };
         await adminMutation("users", { email: user.email, expected: { role: user.role, active: user.active }, ...changes }, "PATCH");
       }
-      notifyResult(adding ? "User account created." : mode === "role" ? "User role updated." : status ? `User ${user.active ? "deactivated" : "reactivated"}.` : "User details updated.");
+      if (!adding) notifyResult(mode === "role" ? "User role updated." : status ? `User ${user.active ? "deactivated" : "reactivated"}.` : "User details updated.");
       saved();
     } catch (cause) {
       notifyError(setError, cause instanceof Error ? cause.message : "The change could not be saved. Try again.");
@@ -101,6 +130,19 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
       setPending(false);
     }
   }
+
+  if (unconfirmed) return (
+    <Modal title="User account created" subtitle={unconfirmed.email} className="user-dialog" close={saved}>
+      <div className="user-dialog-body" role="alert">
+        <p>We couldn’t confirm that the sign-in email was sent. The account is active.</p>
+        <p>Copy the password now so you can share it privately if needed.</p>
+        <div className="form-grid user-form-fields">
+          <InitialPassword pending={false} createdPassword={unconfirmed.password} />
+        </div>
+      </div>
+      <div className="modal-footer"><button type="button" className="button primary" onClick={saved}>Done</button></div>
+    </Modal>
+  );
 
   return <Modal title={title} subtitle={adding ? "Create an account and assign system access." : user.email}
     icon={<span className="user-dialog-icon">{adding ? <UserRoundPlus size={20} /> : mode === "role" ? <ShieldCheck size={20} /> : status ? <LockKeyhole size={20} /> : <UserRound size={20} />}</span>}
@@ -114,7 +156,7 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
           {adding ? <InitialPassword pending={pending} /> : (
             <label htmlFor="user-password"><span>New password (optional)</span><input id="user-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={256} disabled={pending} aria-describedby="user-password-hint" placeholder="Leave blank to keep the current password" /></label>
           )}
-          <p id="user-password-hint" className="user-field-hint">Use 15 to 128 characters. Share the password privately.</p>
+          {editing && <p id="user-password-hint" className="user-field-hint">Use 15 to 128 characters. Share the password privately.</p>}
         </div>}
         {(adding || mode === "role") && <SearchableSelect
           label="Assign role" name="role" placeholder="Search roles..." required disabled={pending}
@@ -126,7 +168,7 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
           <p>{user.active ? "This user will lose access to the administration console. Their active sessions will end immediately." : "This user will be able to sign in again with their existing password and assigned role."}</p>
           <p className="muted">{user.active ? "You can reactivate this account at any time." : `Assigned role: ${role?.name ?? user.role}.`}</p>
         </> : !editing && <AccessPreview role={role} />}
-        {!viewing && !status && <div className="user-dialog-notice"><Info size={15} /><p>{adding ? "New accounts are active immediately. Give the user their initial password to sign in." : "Changes end this user’s active sessions. They will need to sign in again."}</p></div>}
+        {!viewing && !status && <div className="user-dialog-notice"><Info size={15} /><p>{adding ? "New accounts are active immediately. If you skip email, copy the password before adding the user and share it privately." : "Changes end this user’s active sessions. They will need to sign in again."}</p></div>}
         {(mode === "role" || adding) && role?.permissions.includes("users.manage") && <div className="user-dialog-notice"><ShieldCheck size={15} /><p>This role can manage all users and roles, including granting full access.</p></div>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
