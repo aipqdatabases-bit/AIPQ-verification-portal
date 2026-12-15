@@ -107,13 +107,13 @@ export async function signIn(body) {
 }
 
 // Both sign-in paths hold the account row lock until the session commits.
-async function createSession(client, { id, email }) {
+async function createSession(client, { id, email, first_login }) {
   const token = randomBytes(32).toString("hex");
   await client.query("UPDATE aipq.admin_users SET last_sign_in = now() WHERE id = $1", [id]);
   await client.query(`
-    INSERT INTO aipq.admin_sessions (token_hash, user_id, expires_at)
-    VALUES ($1, $2, now() + $3 * interval '1 second')
-  `, [digest(token), id, sessionSeconds]);
+    INSERT INTO aipq.admin_sessions (token_hash, user_id, expires_at, prompt_password_change)
+    VALUES ($1, $2, now() + $3 * interval '1 second', $4)
+  `, [digest(token), id, sessionSeconds, Boolean(first_login && email !== bootstrapEmail)]);
   await client.query("DELETE FROM aipq.admin_login_attempts WHERE email_hash = $1", [digest(email)]);
   await appendAudit(client, email, "users", "Signed in", email);
   return reply(201, { token, maxAge: sessionSeconds });
@@ -122,7 +122,8 @@ async function createSession(client, { id, email }) {
 export async function sessionUser(token) {
   if (!validSecret(token)) return null;
   const { rows: [user] } = await registerPool().query(`
-    SELECT users.email, users.role, roles.name AS "roleName", roles.permissions FROM aipq.admin_sessions AS sessions
+    SELECT users.email, users.role, roles.name AS "roleName", roles.permissions,
+      sessions.prompt_password_change AS "promptPasswordChange" FROM aipq.admin_sessions AS sessions
     JOIN aipq.admin_users AS users ON users.id = sessions.user_id
     JOIN aipq.admin_roles AS roles ON roles.id = users.role
     WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND users.active

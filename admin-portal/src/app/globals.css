@@ -160,7 +160,8 @@ button:disabled { opacity: .48; cursor: default; }
 .topbar-account-info strong { font-size: 14px; }
 .topbar-account-info span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .topbar-account-info small { font-size: 12px; color: #845d19; font-weight: 650; }
-.sign-out-menu { width: 100%; justify-content: center; min-height: 36px; }
+.account-menu-action { width: 100%; justify-content: center; min-height: 36px; }
+.account-menu-action + .account-menu-action { margin-top: 7px; }
 .content { flex: 1; width: 100%; max-width: 1550px; margin: 0 auto; padding: 32px clamp(20px, 3vw, 40px) 34px; }
 .workspace-footer { display: flex; gap: 8px; align-items: center; padding: 14px clamp(20px, 3vw, 40px); color: var(--muted); border-top: 1px solid var(--line); font-size: 13px; }
 
@@ -833,6 +834,15 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
 .user-form-fields label { gap: 6px; font-size: 13px; }
 .user-form-fields :is(input, select, textarea) { font-size: 14px; }
 .user-form-fields em { color: #a44038; font-style: normal; }
+.initial-password { min-width: 0; display: grid; gap: 6px; }
+.initial-password-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.initial-password-heading button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; border: 0; background: transparent; color: var(--blue); font-size: 13px; font-weight: 650; }
+.initial-password-heading button:hover { text-decoration: underline; }
+.initial-password-input { position: relative; min-width: 0; }
+.initial-password-input input { padding-right: 76px; }
+.initial-password-input > div { display: flex; position: absolute; inset: 0 3px 0 auto; align-items: center; }
+.initial-password-input .icon-button { border: 0; background: transparent; }
+.initial-password-input .icon-button:hover:enabled { background: var(--canvas); color: var(--navy); }
 .user-field-hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .user-form-fields .user-field-hint { margin-top: -9px; }
 .user-field-hint svg { vertical-align: -2px; margin-right: 4px; }

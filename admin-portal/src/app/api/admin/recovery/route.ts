@@ -32,6 +32,11 @@ export async function POST(request: NextRequest) {
   else return invalid();
 
   const upstream = await callAdminBackend(config, "recovery", { method: "POST", body: JSON.stringify(body) });
+  if (action === "request" && upstream.status === 422) {
+    const result = await upstream.json();
+    if (result.code !== "NO_ACTIVE_ACCOUNT") return unavailable();
+    return Response.json({ code: "NO_ACTIVE_ACCOUNT" }, { status: 422, headers: privateHeaders });
+  }
   if (action === "request" && upstream.status === 202) {
     const { challenge, maskedEmail, expiresAt } = await upstream.json();
     if (!isAdminToken(challenge) || typeof maskedEmail !== "string" || !Number.isFinite(Date.parse(expiresAt))) return unavailable();

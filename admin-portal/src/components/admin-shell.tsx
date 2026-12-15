@@ -7,7 +7,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Bell, Calendar, Check, ChevronDown, ChevronRight, CircleHelp, CreditCard, FileWarning, LogOut, Search } from "lucide-react";
+import { Bell, Calendar, Check, ChevronDown, ChevronRight, CircleHelp, CreditCard, FileWarning, KeyRound, LogOut, Search } from "lucide-react";
+import { ChangePassword, PasswordPrompt } from "@/features/access/change-password";
 import type { Register, Section } from "@/domain/admin";
 import { isLiveRegister, statusLabel, type AdminUser, type SearchResult } from "@/domain/live";
 import { canView, registers, staff } from "@/domain/registers";
@@ -58,7 +59,9 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
   const active = pathname === "/" ? "overview" : pathname.slice(1) as Section;
   const current = staff.find((account) => account.role === workspace.role)!;
   const [menu, setMenu] = useState(false);
-  const [dialog, setDialog] = useState<"search" | "account" | null>(null);
+  const [dialog, setDialog] = useState<"search" | "account" | "prompt" | "password" | null>(
+    access.mode === "live" && access.user.promptPasswordChange ? "prompt" : null
+  );
   const [popover, setPopover] = useState<"notifications" | "account" | null>(null);
   const [query, setQuery] = useState("");
   const [liveSearch, setLiveSearch] = useState<{ query: string; results: SearchResult[]; error?: string }>();
@@ -80,7 +83,7 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
         setMenu(false);
         setPopover(null);
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !document.querySelector("dialog[open]")) {
         event.preventDefault();
         openSearch();
       }
@@ -280,9 +283,13 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
                     <span>{access.user.email}</span>
                     <small>{access.user.roleName ?? (access.user.role === "admin" ? "Administrator" : "Staff member")}</small>
                   </div>
+                  <button type="button" className="button secondary account-menu-action" disabled={signingOut}
+                    onClick={() => { setPopover(null); setDialog("password"); }}>
+                    <KeyRound size={15} aria-hidden="true" /> Change password
+                  </button>
                   <button
                     type="button"
-                    className="button secondary sign-out-menu"
+                    className="button secondary account-menu-action"
                     onClick={signOut}
                     disabled={signingOut}
                     aria-label="Sign out"
@@ -305,6 +312,8 @@ export function AdminShell({ children, workspace: access, alerts = null }: {
           <CircleHelp size={15} /> {live ? "Your assigned role controls the actions available in this workspace." : "Changes are saved in this browser using demo data."}
         </footer>}
       </div>
+      {live && dialog === "prompt" && <PasswordPrompt finish={change => setDialog(change ? "password" : null)} />}
+      {live && dialog === "password" && <ChangePassword email={access.user.email} close={() => setDialog(null)} />}
       {dialog === "search" && (
         <Modal title="Search registers" close={() => setDialog(null)}>
           <div className="modal-body">

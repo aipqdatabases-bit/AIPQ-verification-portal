@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, Check, ChevronDown, Info, LockKeyhole, Pencil, Plus, ShieldCheck, Trash2, UserRound, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Copy, Eye, EyeOff, Info, LockKeyhole, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, UserRoundPlus } from "lucide-react";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Modal } from "@/components/ui";
 import { notifyError, notifyResult } from "@/components/admin-feedback";
@@ -11,6 +11,60 @@ import type { AdminUser, StaffAccount } from "@/domain/live";
 import { AccessPreview, AccountStatus, lastSignInLabel } from "./user-access-preview";
 
 export type UserDialogState = { mode: "add"; user?: never } | { mode: "view" | "edit" | "role" | "status"; user: StaffAccount };
+
+function generatePassword() {
+  // 64 symbols divide the 256 possible byte values evenly.
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?";
+  let password: string;
+  do {
+    const bytes = crypto.getRandomValues(new Uint8Array(20));
+    password = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+  } while (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password) || !/[^a-zA-Z0-9]/.test(password));
+  return password;
+}
+
+function InitialPassword({ pending }: { pending: boolean }) {
+  const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+  const VisibilityIcon = visible ? EyeOff : Eye;
+
+  async function copyPassword() {
+    try {
+      await navigator.clipboard.writeText(password);
+      notifyResult("Password copied.");
+    } catch {
+      notifyResult("Could not copy. Show the password and copy it manually.", false);
+    }
+  }
+
+  return (
+    <div className="initial-password">
+      <div className="initial-password-heading">
+        <label htmlFor="user-password"><span>Initial password <em aria-hidden="true">*</em></span></label>
+        <button type="button" disabled={pending} onClick={() => {
+          setPassword(generatePassword());
+          setVisible(false);
+          notifyResult("Password generated. Copy it before adding the user.");
+        }}>
+          <RefreshCw size={13} aria-hidden="true" /> Generate password
+        </button>
+      </div>
+      <div className="initial-password-input">
+        <input id="user-password" name="password" type={visible ? "text" : "password"} autoComplete="new-password"
+          minLength={15} maxLength={256} required disabled={pending} aria-describedby="user-password-hint"
+          placeholder="Create an initial password" value={password} onChange={event => setPassword(event.target.value)} />
+        <div>
+          <button className="icon-button" type="button" disabled={pending || !password} onClick={() => setVisible(!visible)}
+            aria-label={visible ? "Hide password" : "Show password"} title={visible ? "Hide password" : "Show password"}>
+            <VisibilityIcon aria-hidden="true" />
+          </button>
+          <button className="icon-button" type="button" disabled={pending || !password} onClick={copyPassword}
+            aria-label="Copy password" title="Copy password"><Copy aria-hidden="true" /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function UserDialog({ state, roles, close, saved }: { state: UserDialogState; roles: AccessRole[]; close: () => void; saved: () => void }) {
   const { mode, user } = state;
@@ -57,7 +111,9 @@ export function UserDialog({ state, roles, close, saved }: { state: UserDialogSt
         {(adding || editing) && <div className="form-grid user-form-fields">
           <label htmlFor="user-email"><span>Email address <em aria-hidden="true">*</em></span><input id="user-email" name="email" type="email" autoComplete="off" placeholder="name@organisation.com" defaultValue={user?.email} maxLength={254} required disabled={pending} aria-describedby="user-email-hint" /></label>
           <p id="user-email-hint" className="user-field-hint">Used as the account identifier when signing in.</p>
-          <label htmlFor="user-password"><span>{adding ? "Initial password" : "New password (optional)"}{adding && <em aria-hidden="true"> *</em>}</span><input id="user-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={256} required={adding} disabled={pending} aria-describedby="user-password-hint" placeholder={adding ? "Create an initial password" : "Leave blank to keep the current password"} /></label>
+          {adding ? <InitialPassword pending={pending} /> : (
+            <label htmlFor="user-password"><span>New password (optional)</span><input id="user-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={256} disabled={pending} aria-describedby="user-password-hint" placeholder="Leave blank to keep the current password" /></label>
+          )}
           <p id="user-password-hint" className="user-field-hint">Use 15 to 128 characters. Share the password privately.</p>
         </div>}
         {(adding || mode === "role") && <SearchableSelect

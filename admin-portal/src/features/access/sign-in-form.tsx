@@ -2,7 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { notifyError, redirectWithNotice } from "@/components/admin-feedback";
-import { ArrowLeft, ArrowRight, CircleCheck, Eye, EyeOff } from "lucide-react";
+import { Modal } from "@/components/ui";
+import { ArrowLeft, ArrowRight, CircleCheck } from "lucide-react";
+import { PasswordField } from "./password-field";
 
 type Verification = { challenge: string; maskedEmail: string; expiresAt: string };
 type Step = "login" | "firstCode" | "request" | "resetCode" | "reset" | "done";
@@ -12,27 +14,10 @@ const headings = {
   resetCode: "Verify your identity", reset: "Create a new password", done: "Password reset successful",
 };
 
-function PasswordField({ id, label, value, onChange, disabled }: {
-  id: string; label: string; value: string; onChange: (value: string) => void; disabled: boolean;
-}) {
-  const [visible, setVisible] = useState(false);
-  const Icon = visible ? EyeOff : Eye;
-  return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <div className="reset-field">
-        <input id={id} name={id} type={visible ? "text" : "password"} autoComplete="new-password"
-          value={value} onChange={event => onChange(event.target.value)} maxLength={256} required disabled={disabled} />
-        <button type="button" disabled={disabled} aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
-          onClick={() => setVisible(!visible)}><Icon size={18} aria-hidden="true" /></button>
-      </div>
-    </>
-  );
-}
-
 export function SignInForm({ unavailable }: { unavailable: boolean }) {
   const [step, setStep] = useState<Step>("login");
   const [failedLogin, setFailedLogin] = useState(false);
+  const [missingAccount, setMissingAccount] = useState(false);
   const [email, setEmail] = useState("");
   const [verification, setVerification] = useState<Verification>();
   const [seconds, setSeconds] = useState(0);
@@ -96,6 +81,11 @@ export function SignInForm({ unavailable }: { unavailable: boolean }) {
       if (response.status === 410) navigate(recovery ? "request" : "login");
       if (response.status === 429) setCooldown(Number(response.headers.get("Retry-After") ?? 60));
       const result = await response.json();
+      if (recovery && response.status === 422 && result.code === "NO_ACTIVE_ACCOUNT") {
+        navigate("request");
+        setMissingAccount(true);
+        return;
+      }
       if (result.error) return notifyError(setError, result.error);
     } catch {
       // Keep network and backend details out of the form.
@@ -138,7 +128,7 @@ export function SignInForm({ unavailable }: { unavailable: boolean }) {
         {step === "login" && "Enter your staff account email and password."}
         {step === "request" && "Enter your registered email address to receive a password reset code."}
         {step === "firstCode" && <>We sent a six-digit code to <strong>{verification?.maskedEmail}</strong>. Check your spam folder if it hasn’t arrived.</>}
-        {step === "resetCode" && <>If an active account exists for <strong>{verification?.maskedEmail}</strong>, we’ll send a six-digit reset code. Check your spam folder too.</>}
+        {step === "resetCode" && <>Check <strong>{verification?.maskedEmail}</strong> for your six-digit reset code. Check your spam folder too.</>}
         {step === "reset" && "Choose a password different from your current one. You have five minutes to finish."}
         {step === "done" && "Your password has been updated and you’ve been signed out on all devices. Sign in with your new password."}
       </p>
@@ -210,6 +200,19 @@ export function SignInForm({ unavailable }: { unavailable: boolean }) {
           )}
           {(step === "request" || step === "reset") && back}
         </form>
+      )}
+      {missingAccount && (
+        <Modal title="No active account found" className="user-dialog" close={() => setMissingAccount(false)}>
+          <div className="modal-body">
+            <p>No active account exists for this email address. Check the spelling or contact your administrator for access.</p>
+          </div>
+          <div className="modal-footer">
+            <button className="button primary" type="button" onClick={() => {
+              setMissingAccount(false);
+              requestAnimationFrame(() => document.getElementById("login-email")?.focus());
+            }}>Try another email</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

@@ -280,14 +280,19 @@ test("user management persists roles and enforces access through the HTTP API", 
     await post({ email, password }, 401);
     await post({ email, password: replacement }, 201);
   });
-  await t.test("recovery handles unknown and disabled users uniformly and limits guesses", async () => {
-    for (const email of ["unknown@example.com", "staff@example.com", "bounce@example.com"]) {
-      const pending = await startReset(email);
-      assert.deepEqual(Object.keys(pending).sort(), ["challenge", "expiresAt", "maskedEmail"]);
-      assert.equal(recoveryMail.has(email), false);
-      for (let i = 1; i <= 5; i++) await verifyReset(pending.challenge, "000000", i === 5 ? 410 : 422);
+  await t.test("unknown and disabled accounts receive no recovery challenge or email", async () => {
+    for (const email of ["unknown@example.com", "staff@example.com"]) {
+      assert.deepEqual(await startReset(email, 422), { code: "NO_ACTIVE_ACCOUNT" });
       await startReset(email, 429);
+      assert.equal(recoveryMail.has(email), false);
     }
+    const { rows } = await db.query("SELECT count(*)::int AS usable FROM aipq.admin_password_recovery WHERE user_id IS NULL AND consumed_at IS NULL");
+    assert.equal(rows[0].usable, 0);
+  });
+  await t.test("an active account with failed delivery still limits guesses", async () => {
+    const pending = await startReset("bounce@example.com");
+    assert.deepEqual(Object.keys(pending).sort(), ["challenge", "expiresAt", "maskedEmail"]);
+    for (let i = 1; i <= 5; i++) await verifyReset(pending.challenge, "000000", i === 5 ? 410 : 422);
   });
   await t.test("invalidates previous codes on resend, expires grants and verifies pending accounts", async () => {
     const email = "pending@example.com";
@@ -325,8 +330,43 @@ test("user management persists roles and enforces access through the HTTP API", 
     await recover({ action: "reset", challenge, grant, password: secret, confirmation: secret }, 410);
     const ip = "192.0.2.1";
     for (let i = 0; i <= 20; i++) {
-      await recover({ action: "request", email: `unknown-${i}@example.com`, ip }, i === 20 ? 429 : 202);
+      await recover({ action: "request", email: `unknown-${i}@example.com`, ip }, i === 20 ? 429 : 422);
     }
+  });
+  await t.test("optional prompt is limited to the first sign-in and password changes rotate sessions", async () => {
+    const email = "optional@example.com";
+    const session = async token => (await request("session", { token })).user;
+    const change = (token, body, status) => request("password", { token, method: "POST", body, status });
+    assert.equal((await session(token)).promptPasswordChange, false);
+    await create({ email });
+    const first = await login(email);
+    assert.equal((await session(first)).promptPasswordChange, true);
+    await change(undefined, { action: "dismiss" }, 401);
+    await change(first, { action: "dismiss" }, 204);
+    assert.equal((await session(first)).promptPasswordChange, false);
+    const second = await login(email);
+    assert.equal((await session(second)).promptPasswordChange, false);
+    const next = randomBytes(22).toString("hex");
+    const body = { action: "change", currentPassword: password, password: next, confirmation: next, email: adminEmail };
+    await change(undefined, body, 401);
+    await change(first, { ...body, currentPassword: next }, 422);
+    await change(first, { ...body, password, confirmation: password }, 409);
+    await change(first, { ...body, confirmation: "mismatch" }, 400);
+    await change(first, { ...body, password: "short", confirmation: "short" }, 400);
+    const { challenge } = await startReset(email);
+    const { grant } = await verifyReset(challenge, await readRecoveryMail(email));
+    const fresh = await change(first, body, 201);
+    assert.notEqual(fresh.token, first);
+    assert.equal((await session(fresh.token)).email, email);
+    assert.equal((await session(fresh.token)).promptPasswordChange, false);
+    await readRecoveryMail(email, "changed");
+    await request("session", { token: first, status: 401 });
+    await request("session", { token: second, status: 401 });
+    await recover({ action: "reset", challenge, grant, password, confirmation: password }, 410);
+    await post({ email, password }, 401);
+    await post({ email, password: next }, 201);
+    assert.equal((await session(token)).email, adminEmail);
+    for (let i = 0; i < 6; i++) await change(fresh.token, { ...body, currentPassword: "wrong" }, i === 5 ? 429 : 422);
   });
   await t.test("records user and role changes without storing passwords in audit history", async () => {
     const audit = await db.query("SELECT event FROM aipq.admin_audit WHERE event->>'register' = 'users'");

@@ -97,7 +97,7 @@ export async function continueVerification({ action, challenge, code }, createSe
   const id = digest(challenge);
   return withDelivery(async (client) => {
     const { rows: [user] } = await client.query(`
-      SELECT id, email FROM aipq.admin_users WHERE active AND email_verified_at IS NULL
+      SELECT id, email, last_sign_in IS NULL AS first_login FROM aipq.admin_users WHERE active AND email_verified_at IS NULL
         AND NOT legacy_email_access AND id = (SELECT user_id FROM aipq.admin_email_verifications WHERE id = $1)
       FOR UPDATE
     `, [id]);

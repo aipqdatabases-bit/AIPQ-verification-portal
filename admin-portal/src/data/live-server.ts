@@ -7,7 +7,7 @@ import { adminConfig, sessionToken, type AdminConfig } from "./admin-access";
 
 export type Resource = LiveRegister | "overview" | "search" | "session" | "users" | "roles" | "manage" | "import" | "audit" | "dashboard";
 
-export async function callAdminBackend(config: AdminConfig, resource: Resource | "recovery", options: {
+export async function callAdminBackend(config: AdminConfig, resource: Resource | "recovery" | "password", options: {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   token?: string;
   body?: string;

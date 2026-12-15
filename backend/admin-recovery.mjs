@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { setTimeout as delay } from "node:timers/promises";
 import { bootstrapEmail, digest, hashPassword, matchesPassword, normalizeEmail, validPassword, validSecret } from "./admin-accounts.mjs";
 import { appendAudit, reply, transaction } from "./admin-data.mjs";
+import { registerPool } from "./register.mjs";
 import { mailConfig, retireChallenges, sendAccountMail } from "./admin-verification.mjs";
 
 const expired = () => reply(410, { error: "Recovery expired. Request a new code." });
@@ -21,8 +22,6 @@ function notify(config, email, message) {
 async function requestCode(config, email, ip) {
   if (!email) return reply(400, { error: "Enter a valid email address." });
   const start = Date.now();
-  const challenge = randomToken();
-  const code = randomInt(1_000_000).toString().padStart(6, "0");
   const emailHash = digest(email);
   const ipHash = mac(config.key, "ip", ip);
   const result = await transaction(async client => {
@@ -43,19 +42,30 @@ async function requestCode(config, email, ip) {
     `, [emailHash, ipHash]);
     if (limits.seconds > 0) return { wait: limits.seconds };
     const { rows: [user] } = await client.query("SELECT id FROM aipq.admin_users WHERE email = $1 AND active FOR UPDATE", [email]);
+    if (!user) {
+      // Count unsuccessful lookups against both limits without issuing a usable code.
+      await client.query(`
+        INSERT INTO aipq.admin_password_recovery (id, email_hash, ip_hash, code_hash, expires_at, consumed_at)
+        VALUES ($1, $2, $3, $4, now(), now())
+      `, [randomBytes(32), emailHash, ipHash, Buffer.alloc(0)]);
+      return { missing: true };
+    }
+    const challenge = randomToken();
+    const code = randomInt(1_000_000).toString().padStart(6, "0");
     await client.query(`UPDATE aipq.admin_password_recovery SET consumed_at = now()
       WHERE email_hash = $1 AND consumed_at IS NULL AND grant_hash IS NULL`, [emailHash]);
     const { rows: [record] } = await client.query(`
       INSERT INTO aipq.admin_password_recovery (id, user_id, email_hash, ip_hash, code_hash)
       VALUES ($1,$2,$3,$4,$5) RETURNING expires_at
-    `, [digest(challenge), user?.id ?? null, emailHash, ipHash, mac(config.key, "code", challenge + code)]);
-    if (user) await audit(client, email, "Password reset requested");
-    return { deliver: Boolean(user), expiresAt: record.expires_at };
+    `, [digest(challenge), user.id, emailHash, ipHash, mac(config.key, "code", challenge + code)]);
+    await audit(client, email, "Password reset requested");
+    return { challenge, code, expiresAt: record.expires_at };
   });
   if (result.wait) return reply(429, {}, { "Retry-After": String(result.wait) });
   await delay(Math.max(0, 300 - (Date.now() - start)));
-  if (result.deliver) notify(config, email, { purpose: "reset", code });
-  return reply(202, { challenge, expiresAt: result.expiresAt, maskedEmail: email.replace(/^(.).*@/, "$1***@") });
+  if (result.missing) return reply(422, { code: "NO_ACTIVE_ACCOUNT" });
+  notify(config, email, { purpose: "reset", code: result.code });
+  return reply(202, { challenge: result.challenge, expiresAt: result.expiresAt, maskedEmail: email.replace(/^(.).*@/, "$1***@") });
 }
 
 // Lock the user before the challenge, matching account edits and first-login verification.
@@ -92,6 +102,66 @@ async function verifyCode(config, { challenge, code }) {
   });
 }
 
+// Only recovery proves email ownership. A signed-in password change preserves that status.
+async function replacePassword(client, user, password, viaRecovery) {
+  const hash = await hashPassword(password);
+  await client.query(`UPDATE aipq.admin_users SET password_hash = $2,
+    email_verified_at = CASE WHEN $3 THEN coalesce(email_verified_at, now()) ELSE email_verified_at END,
+    legacy_email_access = legacy_email_access AND NOT $3 WHERE id = $1`, [user.id, hash, viaRecovery]);
+  await client.query("UPDATE aipq.admin_password_recovery SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL", [user.id]);
+  await retireChallenges(client, user.id);
+  await client.query("DELETE FROM aipq.admin_login_attempts WHERE email_hash = $1", [digest(user.email)]);
+  const sessions = await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
+  return sessions.rowCount;
+}
+
+export async function accountPassword(token, { action, currentPassword, password, confirmation }) {
+  const unauthorized = () => reply(401, { error: "Your session expired. Sign in again." });
+  if (!validSecret(token)) return unauthorized();
+  const tokenHash = digest(token);
+  if (action === "dismiss") {
+    const result = await registerPool().query(`UPDATE aipq.admin_sessions SET prompt_password_change = false
+      WHERE token_hash = $1 AND expires_at > now()`, [tokenHash]);
+    return result.rowCount ? reply(204) : unauthorized();
+  }
+  if (action !== "change" || !validPassword(password) || password !== confirmation) {
+    return reply(400, { error: "Use a matching password of 15 to 128 characters." });
+  }
+  const result = await transaction(async client => {
+    const { rows: [user] } = await client.query(`
+      SELECT id, email, password_hash FROM aipq.admin_users WHERE active AND id =
+        (SELECT user_id FROM aipq.admin_sessions WHERE token_hash = $1) FOR UPDATE
+    `, [tokenHash]);
+    if (!user) return unauthorized();
+    const { rows: [session] } = await client.query(`
+      UPDATE aipq.admin_sessions SET
+        password_attempts = CASE WHEN password_attempts_until > now() THEN password_attempts + 1 ELSE 1 END,
+        password_attempts_until = CASE WHEN password_attempts_until > now() THEN password_attempts_until ELSE now() + interval '15 minutes' END
+      WHERE token_hash = $1 AND user_id = $2 AND expires_at > clock_timestamp()
+      RETURNING password_attempts, expires_at
+    `, [tokenHash, user.id]);
+    if (!session) return unauthorized();
+    if (session.password_attempts > 5) return reply(429, { error: "Too many attempts. Try again in 15 minutes." });
+    if (!validPassword(currentPassword) || !await matchesPassword(currentPassword, user.password_hash)) {
+      return reply(422, { error: "Your current password is incorrect." });
+    }
+    if (password === currentPassword) return reply(409, { error: "Choose a different password." });
+    const count = await replacePassword(client, user, password, false);
+    const replacement = randomToken();
+    // Rotate the caller's session without extending its original expiry.
+    const { rows: [fresh] } = await client.query(`
+      INSERT INTO aipq.admin_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
+      RETURNING greatest(1, floor(extract(epoch FROM expires_at - clock_timestamp())))::int AS seconds
+    `, [digest(replacement), user.id, session.expires_at]);
+    await appendAudit(client, user.email, "users", "Password changed", user.email, { sessionsRevoked: count });
+    return { email: user.email, replacement, seconds: fresh.seconds };
+  });
+  if (result.status) return result;
+  const config = mailConfig();
+  if (config) notify(config, result.email, { purpose: "changed", changedAt: new Date().toISOString() });
+  return reply(201, { token: result.replacement, maxAge: result.seconds });
+}
+
 async function resetPassword(config, { challenge, grant, password, confirmation }) {
   if (!validSecret(challenge) || !validSecret(grant)) return expired();
   if (!validPassword(password) || password !== confirmation) return reply(400, {});
@@ -104,14 +174,8 @@ async function resetPassword(config, { challenge, grant, password, confirmation 
     [id, digest(grant), digest(user.email)]);
     if (!valid.rowCount) return expired();
     if (await matchesPassword(password, user.password_hash)) return reply(409, {});
-    const hash = await hashPassword(password);
-    await client.query(`UPDATE aipq.admin_users SET password_hash = $2,
-      email_verified_at = coalesce(email_verified_at, now()), legacy_email_access = false WHERE id = $1`, [user.id, hash]);
-    await client.query("UPDATE aipq.admin_password_recovery SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL", [user.id]);
-    await retireChallenges(client, user.id);
-    await client.query("DELETE FROM aipq.admin_login_attempts WHERE email_hash = $1", [digest(user.email)]);
-    const sessions = await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
-    await audit(client, user.email, "Password reset completed", { sessionsRevoked: sessions.rowCount });
+    const count = await replacePassword(client, user, password, true);
+    await audit(client, user.email, "Password reset completed", { sessionsRevoked: count });
     return { email: user.email };
   });
   if (result.status) return result;

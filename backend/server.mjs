@@ -5,7 +5,7 @@ import { verify } from "./verification.mjs";
 import { authorizeAdmin, dashboardDetails, readAdminRoute } from "./admin-register.mjs";
 import { changeStaffStatus, createStaff, deleteRole, listUsers, saveRole, sessionUser, signIn, signOut } from "./admin-accounts.mjs";
 import { hasPermission } from "./admin-permissions.mjs";
-import { recoverPassword } from "./admin-recovery.mjs";
+import { accountPassword, recoverPassword } from "./admin-recovery.mjs";
 import { InputError, readAudit } from "./admin-data.mjs";
 import { importRegisterBatch, readEditor, writeRegister } from "./admin-workflows.mjs";
 
@@ -45,8 +45,9 @@ async function handleAdmin(request) {
   const resource = url.pathname.slice("/api/admin/".length);
   const sessionRoute = resource === "session";
   const recoveryRoute = resource === "recovery";
+  const passwordRoute = resource === "password";
   const privileged = Object.hasOwn(adminOnly, resource);
-  const allowed = recoveryRoute ? ["POST"] : sessionRoute ? ["GET", "POST", "DELETE"] : privileged ? adminOnly[resource] : ["GET"];
+  const allowed = recoveryRoute || passwordRoute ? ["POST"] : sessionRoute ? ["GET", "POST", "DELETE"] : privileged ? adminOnly[resource] : ["GET"];
   const method = request.method;
   if (!allowed.includes(method)) {
     return { status: 405, body: { error: "Method not allowed." }, headers: { Allow: allowed.join(", ") } };
@@ -59,8 +60,8 @@ async function handleAdmin(request) {
     user = await sessionUser(token);
     if (!user) return { status: 401, body: { error: "Sign in to continue." } };
     if (sessionRoute) return { status: 200, body: { user } };
-    if (!privileged) return readAdminRoute(url, user);
-    if (resource !== "manage" && !hasPermission(user, operationPermissions[resource])) return forbidden();
+    if (!privileged && !passwordRoute) return readAdminRoute(url, user);
+    if (!passwordRoute && resource !== "manage" && !hasPermission(user, operationPermissions[resource])) return forbidden();
     if (resource === "roles" && method !== "PATCH" && user.role !== "admin") return forbidden();
     if (method === "GET") {
       if (resource === "users") return listUsers();
@@ -83,6 +84,7 @@ async function handleAdmin(request) {
   }
   if (sessionRoute) return signIn(body);
   if (recoveryRoute) return recoverPassword(body);
+  if (passwordRoute) return accountPassword(token, body);
   if (resource === "manage") {
     if (!hasPermission(user, `${body.register}.manage`)) return forbidden();
     return writeRegister(body, user.email);
