@@ -28,8 +28,6 @@ export default async function LoginPage() {
       <section className="login-panel" aria-labelledby="sign-in-heading">
         <div className="login-form-wrap">
           <p className="login-label">Administration console</p>
-          <h2 id="sign-in-heading">Sign in to continue</h2>
-          <p className="login-description">Enter your staff account email and password.</p>
           <SignInForm unavailable={workspace.unavailable} />
         </div>
       </section>

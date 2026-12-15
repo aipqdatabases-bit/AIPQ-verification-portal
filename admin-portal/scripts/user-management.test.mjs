@@ -35,7 +35,9 @@ test("user management persists roles and enforces access through the HTTP API", 
   const migrated = await run(process.execPath, ["db/migrate.mjs"], { cwd: backendDirectory, env, timeout: 45_000, windowsHide: true });
   assert.match(migrated.stdout, /008_user_roles.sql/);
   assert.match((await run(process.execPath, ["db/migrate.mjs"], { cwd: backendDirectory, env, timeout: 45_000, windowsHide: true })).stdout, /No pending migrations/);
-  backend = spawn(process.execPath, ["server.mjs"], { cwd: backendDirectory, env, stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+  backend = spawn(process.execPath, ["--import", "./tests/mock-mail.mjs", "server.mjs"], { cwd: backendDirectory, env, stdio: ["ignore", "pipe", "inherit", "ipc"], windowsHide: true });
+  const mail = new Map();
+  backend.on("message", ({ email, code }) => mail.set(email, code));
   let port;
   for await (const chunk of backend.stdout.iterator({ destroyOnReturn: false })) {
     port = chunk.toString().match(/listening on port (\d+)/)?.[1];
@@ -52,7 +54,12 @@ test("user management persists roles and enforces access through the HTTP API", 
     assert.equal(response.status, status, `${method} ${resource}: ${text}`);
     return text && response.headers.get("content-type")?.includes("application/json") ? JSON.parse(text) : text;
   }
-  const login = async (email, secret = password, status = 201) => (await request("session", { method: "POST", body: { email, password: secret }, status })).token;
+  const post = (body, status) => request("session", { method: "POST", body, status });
+  const login = async (email, secret = password, status = 201) => {
+    if (status !== 201 || mail.has(email)) return (await post({ email, password: secret }, status)).token;
+    const { challenge } = await post({ email, password: secret }, 202);
+    return (await post({ action: "verify", challenge, code: mail.get(email) }, 201)).token;
+  };
   const token = await login(adminEmail);
   const create = (body, status = 201) => request("users", { token, method: "POST", body: { password, ...body }, status });
   const patch = (body, status = 200) => request("users", { token, method: "PATCH", body, status });
@@ -72,7 +79,22 @@ test("user management persists roles and enforces access through the HTTP API", 
     const created = await create({ email: "Staff@Example.com" });
     assert.deepEqual(created.user, { email: "staff@example.com", role: "staff" });
     await create({ email: "STAFF@example.com" }, 409);
-    staffToken = await login("staff@example.com");
+    const email = "staff@example.com";
+    await post({ email, password: "wrong-password-value" }, 401);
+    assert.equal(mail.has(email), false);
+    const pending = await post({ email, password }, 202);
+    assert.equal(pending.maskedEmail, "s***@example.com");
+    assert.equal(pending.token, undefined);
+    await request("session", { token: pending.challenge, status: 401 });
+    const old = { action: "verify", challenge: pending.challenge, code: mail.get(email) };
+    await post({ ...old, action: "resend" }, 429);
+    await db.exec("UPDATE aipq.admin_email_verifications SET created_at = now() - interval '61 seconds'");
+    const { challenge } = await post({ ...old, action: "resend" }, 202);
+    await post(old, 410);
+    const valid = { action: "verify", challenge, code: mail.get(email) };
+    await post({ ...valid, code: valid.code === "000000" ? "000001" : "000000" }, 422);
+    staffToken = (await post(valid, 201)).token;
+    await post(valid, 410);
   });
   await t.test("keeps Staff read-only and blocks unauthenticated writes", async () => {
     await request("users", { status: 401 });
@@ -138,6 +160,7 @@ test("user management persists roles and enforces access through the HTTP API", 
     await request("session", { token: customToken, status: 401 });
     await login("editor@example.com", password, 401);
     await login("updated@example.com", password, 401);
+    await db.exec("UPDATE aipq.admin_email_verifications SET created_at = now() - interval '61 seconds' WHERE email = 'editor@example.com'");
     customToken = await login("updated@example.com", replacement);
     await patch({ email: "updated@example.com", newEmail: "staff@example.com" }, 409);
   });
@@ -176,9 +199,53 @@ test("user management persists roles and enforces access through the HTTP API", 
     const unused = (await roleRequest({ name: "Unused role", permissions: [] })).role;
     assert.equal((await remove({ id: unused.id })).reassigned, 0);
   });
+  await t.test("expires challenges, limits guesses and sends, and fails closed on mail errors", async () => {
+    const email = "limits@example.com";
+    await create({ email });
+    const begin = () => post({ email, password }, 202);
+    const advance = () => db.exec("UPDATE aipq.admin_email_verifications SET created_at = created_at - interval '61 seconds' WHERE email = 'limits@example.com'");
+    const first = await begin();
+    const wrong = mail.get(email) === "123456" ? "654321" : "123456";
+    for (let i = 1; i <= 5; i++) {
+      await post({ action: "verify", challenge: first.challenge, code: wrong }, i === 5 ? 410 : 422);
+    }
+    const verify = challenge => post({ action: "verify", challenge, code: mail.get(email) }, 410);
+    await verify(first.challenge);
+    await advance();
+    const second = await begin();
+    await db.exec("UPDATE aipq.admin_email_verifications SET expires_at = now() WHERE email = 'limits@example.com'");
+    await verify(second.challenge);
+    await advance();
+    const third = await begin();
+    await patch({ email, active: false });
+    await patch({ email, active: true });
+    await verify(third.challenge);
+    await advance();
+    const fourth = await begin();
+    await patch({ email, password });
+    await verify(fourth.challenge);
+    await advance();
+    await begin();
+    await advance();
+    await post({ email, password }, 429);
+    await create({ email: "bounce@example.com" });
+    await post({ email: "bounce@example.com", password }, 503);
+    const { rows } = await db.query("SELECT last_sign_in, email_verified_at FROM aipq.admin_users WHERE email IN ('limits@example.com','bounce@example.com')");
+    assert.ok(rows.every(user => !user.last_sign_in && !user.email_verified_at));
+  });
+  await t.test("legacy accounts keep access until their email changes", async () => {
+    const email = "legacy@example.com";
+    await create({ email });
+    await db.query("UPDATE aipq.admin_users SET legacy_email_access = true, last_sign_in = now() WHERE email = $1", [email]);
+    await post({ email, password }, 201);
+    assert.equal(mail.has(email), false);
+    await patch({ email, newEmail: "changed@example.com" });
+    await post({ email: "changed@example.com", password }, 202);
+  });
   await t.test("records user and role changes without storing passwords in audit history", async () => {
     const audit = await db.query("SELECT event FROM aipq.admin_audit WHERE event->>'register' = 'users'");
     const actions = audit.rows.map(({ event }) => event.action);
+    for (const action of ["Email verified", "Incorrect verification code", "Verification delivery failed"]) assert.ok(actions.includes(action), action);
     for (const action of ["Role created", "Role updated", "Role deleted", "User account created", "User account updated"]) assert.ok(actions.includes(action), action);
     assert.ok(!JSON.stringify(audit.rows).includes(password));
     const { rows } = await db.query("SELECT password_hash FROM aipq.admin_users");

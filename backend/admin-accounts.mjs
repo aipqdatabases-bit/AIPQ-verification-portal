@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { registerPool } from "./register.mjs";
 import { appendAudit, requireInput, transaction } from "./admin-data.mjs";
 import { permissions } from "./admin-permissions.mjs";
+import { beginVerification, continueVerification, retireChallenges } from "./admin-verification.mjs";
 
 const bootstrapEmail = "aipqdatabases@gmail.com";
 const sessionSeconds = 8 * 60 * 60;
@@ -69,6 +70,9 @@ export class BootstrapPasswordError extends Error {
 const reply = (status, body, headers) => ({ status, body, headers });
 
 export async function signIn(body) {
+  if (body?.action === "verify" || body?.action === "resend") {
+    return continueVerification(body, createSession);
+  }
   const email = normalizeEmail(body?.email);
   const password = body?.password;
   const invalid = reply(401, { error: "Email or password is incorrect." });
@@ -79,6 +83,7 @@ export async function signIn(body) {
     lastCleanup = Date.now();
     await pool.query("DELETE FROM aipq.admin_login_attempts WHERE expires_at <= now()");
     await pool.query("DELETE FROM aipq.admin_sessions WHERE expires_at <= now()");
+    await pool.query("DELETE FROM aipq.admin_email_verifications WHERE created_at <= now() - interval '15 minutes'");
   }
   const emailHash = digest(email);
   const attempt = await pool.query(`
@@ -98,21 +103,19 @@ export async function signIn(body) {
   `, [email]);
   if (!await matchesPassword(password, user?.password_hash)) return invalid;
 
+  return beginVerification(user, email, createSession, invalid);
+}
+
+// Both sign-in paths hold the account row lock until the session commits.
+async function createSession(client, { id, email }) {
   const token = randomBytes(32).toString("hex");
-  const signedIn = await transaction(async (client) => {
-    const updated = await client.query(`
-      UPDATE aipq.admin_users SET last_sign_in = now() WHERE id = $1 AND active AND password_hash = $2
-    `, [user.id, user.password_hash]);
-    if (!updated.rowCount) return false;
-    await client.query(`
-      INSERT INTO aipq.admin_sessions (token_hash, user_id, expires_at)
-      VALUES ($1, $2, now() + $3 * interval '1 second')
-    `, [digest(token), user.id, sessionSeconds]);
-    await client.query("DELETE FROM aipq.admin_login_attempts WHERE email_hash = $1", [emailHash]);
-    await appendAudit(client, email, "users", "Signed in", email);
-    return true;
-  });
-  if (!signedIn) return invalid;
+  await client.query("UPDATE aipq.admin_users SET last_sign_in = now() WHERE id = $1", [id]);
+  await client.query(`
+    INSERT INTO aipq.admin_sessions (token_hash, user_id, expires_at)
+    VALUES ($1, $2, now() + $3 * interval '1 second')
+  `, [digest(token), id, sessionSeconds]);
+  await client.query("DELETE FROM aipq.admin_login_attempts WHERE email_hash = $1", [digest(email)]);
+  await appendAudit(client, email, "users", "Signed in", email);
   return reply(201, { token, maxAge: sessionSeconds });
 }
 
@@ -188,11 +191,14 @@ export async function changeStaffStatus(body, actor) {
     requireInput(!(await client.query("SELECT 1 FROM aipq.admin_users WHERE email = $1 AND id <> $2", [newEmail, previous.id])).rowCount,
       "An account already uses that email address.", 409);
     const { rows: [user] } = await client.query(`
-      UPDATE aipq.admin_users SET email = $2, role = $3, active = $4, password_hash = COALESCE($5, password_hash)
+      UPDATE aipq.admin_users SET email = $2, role = $3, active = $4, password_hash = COALESCE($5, password_hash),
+        email_verified_at = CASE WHEN email = $2 THEN email_verified_at END,
+        legacy_email_access = legacy_email_access AND email = $2
       WHERE id = $1 RETURNING id, email, role, active
     `, [previous.id, newEmail, role, body.active ?? previous.active, passwordHash]);
     if (!user.active || role !== previous.role || newEmail !== email || passwordHash) {
       await client.query("DELETE FROM aipq.admin_sessions WHERE user_id = $1", [user.id]);
+      await retireChallenges(client, user.id);
     }
     const changes = { previousRole: previous.role, role, active: user.active, email: newEmail, passwordReset: Boolean(passwordHash) };
     await appendAudit(client, actor, "users", "User account updated", email, changes);

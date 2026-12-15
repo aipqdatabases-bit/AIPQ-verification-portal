@@ -11,6 +11,13 @@ export async function POST(request: Request) {
   if (credentials.error) return credentials.error;
 
   const upstream = await callAdminBackend(config, "session", { method: "POST", body: credentials.body });
+  if (upstream.status === 202) {
+    const { challenge, maskedEmail, expiresAt } = await upstream.json();
+    if (!isAdminToken(challenge) || typeof maskedEmail !== "string" || !Number.isFinite(Date.parse(expiresAt))) {
+      return adminError(503, "Sign-in is temporarily unavailable.");
+    }
+    return Response.json({ challenge, maskedEmail, expiresAt }, { status: 202, headers: privateHeaders });
+  }
   if (upstream.status === 201) {
     const { token, maxAge } = await upstream.json() as { token: unknown; maxAge: number };
     if (!isAdminToken(token) || !Number.isSafeInteger(maxAge) || maxAge <= 0) {
@@ -23,8 +30,11 @@ export async function POST(request: Request) {
   await upstream.body?.cancel();
 
   if (upstream.status === 401) return adminError(401, "Email or password is incorrect.");
+  if (upstream.status === 422) return adminError(422, "That code is incorrect. Try again.");
+  if (upstream.status === 410) return adminError(410, "This code is no longer valid. Sign in again to request a new one.");
   if (upstream.status === 429) {
-    return Response.json({ error: "Too many sign-in attempts. Try again in 15 minutes." }, {
+    const seconds = Number(upstream.headers.get("Retry-After") ?? "900");
+    return Response.json({ error: `Please wait ${seconds} seconds before trying again.` }, {
       status: 429,
       headers: { ...privateHeaders, "Retry-After": upstream.headers.get("Retry-After") ?? "900" },
     });

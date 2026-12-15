@@ -81,14 +81,16 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
   await assert.rejects(migrate(""), /Set ADMIN_BOOTSTRAP_PASSWORD/);
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql, 007_register_deletion\.sql, 008_user_roles\.sql, 009_programme_scales\.sql\./);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql, 007_register_deletion\.sql, 008_user_roles\.sql, 009_programme_scales\.sql, 010_email_verification\.sql\./);
   assert.match((await migrate(randomBytes(24).toString("hex"))).stdout, /No pending migrations/);
 
-  backend = spawn(process.execPath, ["server.mjs"], {
+  backend = spawn(process.execPath, ["--import", "./tests/mock-mail.mjs", "server.mjs"], {
     env: { ...env, PORT: "0", HOST: "127.0.0.1", ADMIN_API_TOKEN: adminToken },
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "inherit", "ipc"],
     windowsHide: true,
   });
+  const mail = new Map();
+  backend.on("message", ({ email, code }) => mail.set(email, code));
   const backendPort = await listeningPort(backend, /listening on port (\d+)\./, "backend");
   const backendOrigin = `http://127.0.0.1:${backendPort}`;
   function adminRequest(resource, { token, method, body } = {}) {
@@ -101,7 +103,11 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   }
 
   async function login(email, password, expectedStatus = 201) {
-    const response = await adminRequest("session", { method: "POST", body: { email, password } });
+    let response = await adminRequest("session", { method: "POST", body: { email, password } });
+    if (response.status === 202 && expectedStatus === 201) {
+      const { challenge } = await response.json();
+      response = await adminRequest("session", { method: "POST", body: { action: "verify", challenge, code: mail.get(email.toLowerCase()) } });
+    }
     assert.equal(response.status, expectedStatus);
     return response;
   }
