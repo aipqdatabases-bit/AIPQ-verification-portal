@@ -22,13 +22,13 @@ export function DemoCatalogueDialog({ register, current, close, saved }: {
       current={current ? { ...demoProgramme(current, workspace.records.certificates), code: current.reference } : undefined}
       saveProgramme={async (input) => {
       await adminRepository.execute({ type: "save", register, id: current?.id, input: {
-        reference: input.code, name: input.name, summary: input.level,
+        gradeScales: input.gradeScales, reference: input.code, name: input.name, summary: input.level,
         date: current?.date ?? new Date().toISOString().slice(0, 10), status: current?.status ?? "Active",
         details: {
-          grading: input.grades.join(", "), credits: String(input.subjects.reduce((sum, subject) => sum + subject.credits, 0)),
+          grading: input.grades.join(", "), credits: input.subjects.some((s) => s.credits !== null) ? String(input.subjects.reduce((sum, subject) => sum + (subject.credits ?? 0), 0)) : "",
           subjectCatalogue: input.subjects.map(({ name }) => name).join("\n"),
         },
-        subjects: input.subjects.map(({ code, name, credits }) => ({ key: code, code, name, credits: String(credits), grade: "" })),
+        subjects: input.subjects.map(({ code, name, credits, scale }) => ({ key: code, code, name, scale, credits: String(credits ?? ""), grade: "" })),
       } });
       saved();
     }} />;

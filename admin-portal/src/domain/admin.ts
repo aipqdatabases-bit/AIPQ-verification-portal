@@ -9,6 +9,8 @@ export type Subject = {
   name: string;
   grade: string;
   credits: string;
+  scale?: number;
+  allowedGrades?: string[];
 };
 
 export type RecordInput = {
@@ -19,6 +21,7 @@ export type RecordInput = {
   status: string;
   details: Record<string, string>;
   subjects: Subject[];
+  gradeScales?: import("./live").GradeScale[];
 };
 
 export type AdminRecord = RecordInput & { id: string };

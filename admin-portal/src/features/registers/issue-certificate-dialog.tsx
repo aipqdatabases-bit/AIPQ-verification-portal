@@ -70,6 +70,7 @@ export function IssueCertificateDialog({ options, close, issue, current, local =
   }
   const canIssue = keepingProgramme || (configured && eligibleCentres.some(({ reference }) => reference === centre));
   const subjects = keepingProgramme ? current?.subjects ?? [] : configured ? selected?.subjects ?? [] : [];
+  const scales = keepingProgramme ? undefined : selected?.gradeScales;
   const grades = (keepingProgramme ? current?.gradeScale : null) ?? selected?.grades ?? [];
   const programmeUrl = local || !selected ? "/programmes" : `/programmes?${new URLSearchParams({ record: selected.reference, edit: "1" })}`;
   const registrarCodes = new Set(options?.centres.flatMap(({ registrar }) => registrar && registrar !== "AIPQUSA" ? [registrar] : []));
@@ -153,7 +154,7 @@ export function IssueCertificateDialog({ options, close, issue, current, local =
                 <IssueField key={index} label={subject.credits == null ? subject.name : `${subject.name} (${subject.credits} credits)`} required={!keepingProgramme || Boolean(subject.grade)}>
                   <select name="grade" defaultValue={subject.grade ?? ""} required={!keepingProgramme || Boolean(subject.grade)}>
                     <option value="">Select a grade…</option>
-                    {[...new Set([...grades, ...(subject.grade ? [subject.grade] : [])])].map((grade) => <option key={grade}>{grade}</option>)}
+                    {[...new Set([...(subject.allowedGrades ?? scales?.[subject.scale ?? 0]?.grades ?? grades), ...(subject.grade ? [subject.grade] : [])])].map((grade) => <option key={grade}>{grade}</option>)}
                   </select>
                 </IssueField>
               ))}</div>

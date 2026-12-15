@@ -35,7 +35,7 @@ export function LiveCatalogueDialog({ register, data, editing, close, resultBase
 
   return register === "programmes"
     ? <ProgrammeDialog close={dismiss} saveProgramme={save} levels={data?.programmes.flatMap(({ level }) => level ? [level] : []) ?? []}
-      current={current ? { code: current.reference, name: current.name, level: current.level ?? "", subjects: current.subjects ?? [], grades: current.grades ?? [] } : undefined} />
+      current={current ? { code: current.reference, name: current.name, level: current.level ?? "", subjects: current.subjects ?? [], gradeScales: current.gradeScales, grades: current.grades ?? [] } : undefined} />
     : <MemberDialog close={dismiss} saveMember={save} data={memberData} current={current ? {
       reference: current.reference, name: current.name, level: current.level ?? "", title: current.title ?? "", letters: current.letters ?? "", email: current.email ?? "",
       admission: current.admission ?? "", programme: current.programme ?? "", centre: current.centre ?? "", credential: current.credential ?? "",

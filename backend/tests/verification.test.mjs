@@ -81,7 +81,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
   });
   const seedDemo = () => runDatabaseScript("db/seed-demo.mjs");
   await assert.rejects(migrate(""), /Set ADMIN_BOOTSTRAP_PASSWORD/);
-  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql, 007_register_deletion\.sql, 008_user_roles\.sql\./);
+  assert.match((await migrate()).stdout, /Applied 001_create_register\.sql, 002_mark_demo_records\.sql, 003_identifier_standard\.sql, 004_admin_accounts\.sql, 005_live_administration\.sql, 006_certificate_learner_details\.sql, 007_register_deletion\.sql, 008_user_roles\.sql, 009_programme_scales\.sql\./);
   assert.match((await migrate(randomBytes(24).toString("hex"))).stdout, /No pending migrations/);
 
   backend = spawn(process.execPath, ["server.mjs"], {
@@ -189,7 +189,7 @@ test("the portal uses the separate verification backend and PostgreSQL register"
       assert.deepEqual((await read(`certificates?${reference}`)).record.record, certificates[certificateReference]);
       assert.deepEqual((await read("overview")).totals, { certificates: { valid: 1 }, centres: {}, memberships: {} });
       assert.deepEqual((await read("search?q=Diploma+in+Business+Administration")).results.map(({ register }) => register), ["certificates", "programmes"]);
-      assert.equal((await read("programmes")).records[0].reference, certificates[certificateReference].progCode);
+      assert.ok((await read("programmes")).records.some(({ reference }) => reference === certificates[certificateReference].progCode));
     } finally {
       await connection.query("UPDATE aipq.certificates SET is_demo = true WHERE reference_number = $1", [certificateReference]);
       await connection.end();
@@ -519,6 +519,28 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.ok((await get("dashboard?period=all")).issuanceTrend.length >= 1);
     assert.equal((await adminRequest("dashboard?period=invalid", { token })).status, 400);
     assert.equal((await get(`centres?${new URLSearchParams({ q: centre, renewals: "overdue" })}`)).total, 0);
+
+    for (const [code, count] of Object.entries({ CPSLS: 5, CPIR: 6, CPQS: 5, CPOHS: 6, CPSM: 5 })) {
+      const seeded = await readEditor("programmes", code);
+      assert.equal(seeded.level, "Certified");
+      assert.deepEqual(seeded.grades, ["Pass"]);
+      assert.equal(seeded.subjects.length, count);
+      assert.ok(seeded.subjects.every(({ credits }) => credits === null));
+    }
+    const mixed = {
+      ...programme, action: "edit", reference: programme.code, level: "Certified",
+      version: (await readEditor("programmes", programme.code)).version,
+      gradeScales: [{ name: "Letters", grades: ["A", "B"] }, { name: "Practical", grades: ["Pass"] }],
+      subjects: [{ code: "S1", name: "Theory", credits: 5, scale: 0 }, { code: "S2", name: "Lab", credits: null, scale: 1 }],
+    };
+    await post("manage", { ...mixed, gradeScales: mixed.gradeScales.slice(0, 1) }, 400);
+    await post("manage", mixed, 200);
+    await post("manage", { ...cert, grades: ["Pass", "A"] }, 400);
+    const issued = await post("manage", { ...cert, grades: ["A", "Pass"] });
+    const snapshot = await readEditor("certificates", issued.reference);
+    assert.equal(snapshot.subjects[1].credits, null);
+    assert.deepEqual(snapshot.subjects[1].allowedGrades, ["Pass"]);
+    await post("manage", { ...cert, action: "edit", reference: issued.reference, version: snapshot.version, grades: ["A", "B"] }, 400);
 
     const connection = new pg.Client({ connectionString: testUrl.href });
     await connection.connect();

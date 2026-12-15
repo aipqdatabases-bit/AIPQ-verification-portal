@@ -13,6 +13,7 @@ type SearchableSelectProps = {
   hint?: string;
   required?: boolean;
   disabled?: boolean;
+  onCreate?: () => void;
 } & (
   | { multiple: true; value: string[]; onChange: (value: string[]) => void }
   | { multiple?: false; value: string; onChange: (value: string) => void; allowCustom?: boolean }
@@ -87,7 +88,7 @@ export function SearchableSelect(props: SearchableSelectProps) {
 
   return (
     <div ref={field} className="searchable-select" onKeyDown={(event) => {
-      if (event.key === "Tab") close();
+      if (event.key === "Tab" && (!props.onCreate || event.shiftKey || event.target !== input.current)) close();
     }}>
       <label id={`${id}-label`} className="searchable-select-label" htmlFor={id}>
         <span>{label}{required && <span className="required-mark" aria-hidden="true"> *</span>}</span>
@@ -131,6 +132,8 @@ export function SearchableSelect(props: SearchableSelectProps) {
         ))}
       </ul>
       {open && matches.length === 0 && <p className="searchable-select-empty" role="status">{options.length ? "No matching options" : "No options available"}</p>}
+      {open && props.onCreate && <button type="button" className="button secondary create-inline-button"
+        onClick={() => { close(); props.onCreate?.(); }}><span aria-hidden="true">+</span> Create new</button>}
       {hint && <small id={`${id}-hint`} className="searchable-select-hint">{hint}</small>}
     </div>
   );

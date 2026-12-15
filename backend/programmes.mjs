@@ -1,5 +1,5 @@
 export async function findProgramme(db, reference, { allowImported = true } = {}) {
-  const { rows: [programme] } = await db.query(`SELECT code AS reference, name, level, subjects, grades, xmin::text AS version
+  const { rows: [programme] } = await db.query(`SELECT code AS reference, name, level, subjects, grades, grade_scales AS "gradeScales", xmin::text AS version
     FROM aipq.programmes WHERE code = $1 AND deleted_at IS NULL`, [reference]);
   if (programme || !allowImported) return programme;
 

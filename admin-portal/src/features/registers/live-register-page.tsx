@@ -56,9 +56,11 @@ function AdditionalDetails({ register, record }: { register: LiveRegister; recor
   if (register === "programmes") {
     return <div className="modal-body admin-private-details">
       <h3>{record.name}</h3>
-      <p>{record.level || "Level pending"} · {record.subjects?.reduce((total, subject) => total + (subject.credits ?? 0), 0)} credits</p>
-      <p><strong>Grade scale</strong> {record.grades?.join(", ") || "Pending configuration"}</p>
-      {record.subjects?.length ? <ol>{record.subjects.map((subject) => <li key={subject.code}>{subject.code} · {subject.name} · {subject.credits} credits</li>)}</ol>
+      <p>{record.level || "Level pending"}{record.subjects?.some((s) => s.credits != null) && ` · ${record.subjects.reduce((total, subject) => total + (subject.credits ?? 0), 0)} credits`}</p>
+      {record.gradeScales?.length ? record.gradeScales.map(({ name, grades }) => <p key={name}><strong>{name}</strong> {grades.join(", ")}</p>)
+        : <p><strong>Grade scale</strong> {record.grades?.join(", ") || "Pending configuration"}</p>}
+      {record.subjects?.length ? <ol>{record.subjects.map((subject) => <li key={subject.code}>{subject.code} · {subject.name}{subject.credits != null && ` · ${subject.credits} credits`}
+        {subject.scale != null && ` · ${record.gradeScales?.[subject.scale]?.name}`}</li>)}</ol>
         : <p>Add subjects and allowed grades to enable issuance.</p>}
     </div>;
   }

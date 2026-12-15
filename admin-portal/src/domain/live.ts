@@ -80,8 +80,9 @@ export type DashboardDetails = {
   recentActivity: RecentActivityItem[];
 };
 
-export type CatalogueSubject = { code: string | null; name: string; credits: number | null; grade?: string };
-export type ProgrammeOption = { reference: string; name: string; level: string | null; subjects: CatalogueSubject[]; grades: string[] };
+export type GradeScale = { name: string; grades: string[] };
+export type CatalogueSubject = { scale?: number; allowedGrades?: string[] | null; code: string | null; name: string; credits: number | null; grade?: string };
+export type ProgrammeOption = { gradeScales?: GradeScale[]; reference: string; name: string; level: string | null; subjects: CatalogueSubject[]; grades: string[] };
 export type CentreOption = { reference: string; name: string; status: string; scope: string[]; registrar: string | null };
 export type LevelOption = { name: string; designation: string | null };
 export type EditorRecord = CertificateRegisterFields & {
@@ -98,6 +99,7 @@ export type EditorRecord = CertificateRegisterFields & {
   gradeScale?: string[] | null;
   subjects?: CatalogueSubject[];
   grades?: string[];
+  gradeScales?: GradeScale[];
   level?: string | null;
   location?: string;
   country?: string | null;

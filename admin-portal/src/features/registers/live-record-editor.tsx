@@ -37,7 +37,7 @@ function TranscriptFields({ subjects, grades, editing }: { subjects: CatalogueSu
       <div className="form-grid">{subjects.map((subject, index) => (
         <SelectField key={index} name="grade" label={`${subject.name}${subject.credits == null ? "" : ` (${subject.credits} credits)`}`}
           initial={subject.grade} required={!editing || Boolean(subject.grade)}
-          values={[...new Set([...grades, ...(subject.grade ? [subject.grade] : [])])].map((grade) => ({ value: grade, label: grade }))} />
+          values={[...new Set([...(subject.allowedGrades ?? grades), ...(subject.grade ? [subject.grade] : [])])].map((grade) => ({ value: grade, label: grade }))} />
       ))}</div>
     </fieldset>
   );

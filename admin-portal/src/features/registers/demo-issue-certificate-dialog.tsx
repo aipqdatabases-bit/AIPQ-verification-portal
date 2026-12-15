@@ -31,6 +31,7 @@ export function DemoIssueCertificateDialog({ close, saved, current }: { close: (
         throw new Error("A membership uses this certificate as its credential. Update that membership before changing the programme.");
       }
       const subjects = changed && programme ? programme.subjects.map((subject, index) => ({
+        allowedGrades: programme.gradeScales?.[subject.scale ?? 0]?.grades ?? programme.grades,
         key: String(index), code: subject.code ?? "", name: subject.name, credits: String(subject.credits ?? ""), grade: input.grades[index],
       })) : current.subjects.map((subject, index) => ({ ...subject, grade: input.grades[index] }));
       await adminRepository.execute({ type: "save", register: "certificates", id: current.id, input: {
@@ -58,6 +59,7 @@ export function DemoIssueCertificateDialog({ close, saved, current }: { close: (
         maskedIdentity: input.passport ? `••••${passportCharacters.length > 4 ? passportCharacters.slice(-4) : ""}` : "",
       },
       subjects: programme.subjects.map((subject, index) => ({
+        allowedGrades: programme.gradeScales?.[subject.scale ?? 0]?.grades ?? programme.grades,
         key: String(index), code: subject.code ?? "", name: subject.name, credits: String(subject.credits ?? ""), grade: input.grades[index],
       })),
     } });

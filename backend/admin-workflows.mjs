@@ -14,7 +14,7 @@ const recordQueries = {
     date_of_birth::text AS "dateOfBirth", passport_number AS passport,
     masked_identity_document_number AS "maskedIdentity", overall_result AS "overallResult", transcript_grade_scale AS "gradeScale",
     xmin::text AS version, (SELECT COALESCE(jsonb_agg(jsonb_build_object('code', subject_code, 'name', subject_name,
-      'grade', grade, 'credits', credits) ORDER BY display_order), '[]')
+      'grade', grade, 'credits', credits, 'allowedGrades', allowed_grades) ORDER BY display_order), '[]')
       FROM aipq.transcript_subjects WHERE certificate_reference = reference_number) AS subjects
     FROM aipq.certificates WHERE NOT is_demo AND deleted_at IS NULL AND reference_number = $1`,
   centres: `SELECT approval_id AS reference, name, location, approval_country_code AS country,
@@ -45,7 +45,7 @@ async function record(db, register, reference, { allowImported = false } = {}) {
 
 async function options(db) {
   const [programmes, centres, levels] = await Promise.all([
-    db.query("SELECT code AS reference, name, level, subjects, grades FROM aipq.programmes WHERE deleted_at IS NULL ORDER BY name, code"),
+    db.query("SELECT code AS reference, name, level, subjects, grades, grade_scales AS \"gradeScales\" FROM aipq.programmes WHERE deleted_at IS NULL ORDER BY name, code"),
     db.query(`SELECT approval_id AS reference, name, status, delivery_scope AS scope, registrar_code AS registrar
       FROM aipq.learning_centres WHERE NOT is_demo AND deleted_at IS NULL ORDER BY name, approval_id`),
     db.query(`SELECT name, designation FROM aipq.membership_levels
@@ -90,22 +90,35 @@ async function programme(db, body, current) {
   const name = field(body.name, "programme name");
   const level = field(body.level, "qualification level", { max: 120 });
   requireInput(Array.isArray(body.subjects) && body.subjects.length > 0 && body.subjects.length <= 100, "Enter 1 to 100 subjects.");
-  requireInput(Array.isArray(body.grades) && body.grades.length > 0 && body.grades.length <= 40, "Enter 1 to 40 allowed grades.");
+  const scales = body.gradeScales ?? [];
+  requireInput(Array.isArray(scales) && scales.length <= 40, "Enter up to 40 grade scales.");
+  function validateGrades(values) {
+    requireInput(Array.isArray(values) && values.length > 0 && values.length <= 40, "Enter 1 to 40 allowed grades per scale.");
+    const grades = values.map((grade) => field(grade, "grade", { max: 40, pattern: /^[^|,]+$/ }));
+    requireInput(new Set(grades).size === grades.length, "Grades must be unique within each scale.");
+    return grades;
+  }
+  const gradeScales = scales.map((scale) => ({
+    name: field(scale?.name, "scale name", { max: 60 }), grades: validateGrades(scale?.grades),
+  }));
+  requireInput(new Set(gradeScales.map(({ name }) => name.toLowerCase())).size === scales.length, "Scale names must be unique.");
+  const grades = scales.length ? [...new Set(gradeScales.flatMap((scale) => scale.grades))] : validateGrades(body.grades);
   const subjects = body.subjects.map((subject, index) => {
     const code = field(subject?.code ?? (current ? undefined : `SUB${index + 1}`), "subject code", { pattern: /^[A-Z0-9-]+$/, max: 32 });
     const name = field(subject?.name, "subject name");
-    const credits = subject?.credits;
-    requireInput(Number.isInteger(credits) && credits >= 0 && credits <= 10000, "Enter valid whole-number subject credits.");
-    return { code, name, credits };
+    const credits = subject?.credits ?? null;
+    requireInput(credits === null || (Number.isInteger(credits) && credits >= 0 && credits <= 10000), "Enter whole-number credits or leave them blank.");
+    if (!scales.length) return { code, name, credits };
+    const scale = subject.scale;
+    requireInput(Number.isInteger(scale) && gradeScales[scale], "Choose a grade scale for every subject.");
+    return { code, name, credits, scale };
   });
-  const grades = body.grades.map((grade) => field(grade, "grade", { max: 40, pattern: /^[^|,]+$/ }));
   requireInput(new Set(subjects.map((subject) => subject.code)).size === subjects.length, "Subject codes must be unique.");
-  requireInput(new Set(grades).size === grades.length, "Grades must be unique.");
-  const values = [code, name, level, JSON.stringify(subjects), grades];
+  const values = [code, name, level, JSON.stringify(subjects), grades, JSON.stringify(gradeScales)];
   const result = current && !current.version.startsWith("imported:")
-    ? await db.query(`UPDATE aipq.programmes SET name = $2, level = $3, subjects = $4, grades = $5, updated_at = now()
+    ? await db.query(`UPDATE aipq.programmes SET name = $2, level = $3, subjects = $4, grades = $5, grade_scales = $6, updated_at = now()
         WHERE code = $1`, values)
-    : await db.query(`INSERT INTO aipq.programmes (code, name, level, subjects, grades) VALUES ($1, $2, $3, $4, $5)
+    : await db.query(`INSERT INTO aipq.programmes (code, name, level, subjects, grades, grade_scales) VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (code) DO NOTHING`, values);
   requireInput(result.rowCount, "That programme code already exists.", 409);
   return code;
@@ -217,12 +230,18 @@ async function membership(db, body, current) {
   return created.reference;
 }
 
-function gradesFor(subjects, allowed, values, { optional = false } = {}) {
+function totalCredits(subjects) {
+  return subjects.some(({ credits }) => credits != null)
+    ? subjects.reduce((sum, subject) => sum + (subject.credits ?? 0), 0) : null;
+}
+
+function gradesFor(subjects, allowed, values, { optional = false, scales = [] } = {}) {
   requireInput(Array.isArray(values) && values.length === subjects.length, "Enter one grade for each transcript subject.");
   return subjects.map((subject, index) => {
     const grade = field(values[index], "subject grade", { max: 40, optional });
-    requireInput(!grade || allowed.includes(grade) || grade === subject.grade, `Invalid grade for ${subject.name}.`);
-    return { ...subject, grade };
+    const allowedGrades = subject.allowedGrades ?? scales[subject.scale]?.grades ?? allowed;
+    requireInput(!grade || allowedGrades.includes(grade) || grade === subject.grade, `Invalid grade for ${subject.name}.`);
+    return { ...subject, grade, allowedGrades };
   });
 }
 
@@ -261,7 +280,7 @@ async function prepareIssue(db, body, { imported = false } = {}) {
     requireInput(rowCount, "Choose a known registrar.");
   }
   const values = imported && !body.grades?.length ? programme.subjects.map(() => "") : body.grades;
-  return { ...learner, programme, centre, registrar, subjects: gradesFor(programme.subjects, programme.grades, values, { optional: imported }) };
+  return { ...learner, programme, centre, registrar, subjects: gradesFor(programme.subjects, programme.grades, values, { optional: imported, scales: programme.gradeScales }) };
 }
 
 async function issue(db, input, issueKey = null) {
@@ -277,15 +296,16 @@ async function issue(db, input, issueKey = null) {
     VALUES ($1,$2,$3,$4,$1,$2,$5,$1,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'valid')
     RETURNING reference_number AS reference`, [programme.reference, year, sequence, registrar, learnerSequence, programme.name,
     programme.level, date, input.name, input.maskedIdentity || null, input.overallResult || null,
-    subjects.reduce((sum, subject) => sum + subject.credits, 0), centre.reference, centre.name, issueKey, programme.grades,
+    totalCredits(subjects), centre.reference, centre.name, issueKey, programme.grades,
     input.dateOfBirth, input.passport || null]);
   await insertTranscript(db, reference, subjects);
   return reference;
 }
 
 async function insertTranscript(db, reference, subjects) {
-  await db.query(`INSERT INTO aipq.transcript_subjects (certificate_reference, display_order, subject_code, subject_name, grade, credits)
-    SELECT $1, position, subject->>'code', subject->>'name', subject->>'grade', (subject->>'credits')::int
+  await db.query(`INSERT INTO aipq.transcript_subjects (certificate_reference, display_order, subject_code, subject_name, grade, credits, allowed_grades)
+    SELECT $1, position, subject->>'code', subject->>'name', subject->>'grade', (subject->>'credits')::int,
+      CASE WHEN jsonb_typeof(subject->'allowedGrades') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(subject->'allowedGrades')) END
     FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS rows(subject, position)`, [reference, JSON.stringify(subjects)]);
 }
 
@@ -297,7 +317,7 @@ async function editCertificate(db, body, current) {
     const programme = await record(db, "programmes", programmeCode);
     requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the programme subjects and grading scale first.");
     const centre = await approvedCentre(db, body.centre, programme);
-    const subjects = gradesFor(programme.subjects, programme.grades, body.grades);
+    const subjects = gradesFor(programme.subjects, programme.grades, body.grades, { scales: programme.gradeScales });
     const { rowCount } = await db.query(`SELECT 1 FROM aipq.memberships WHERE credential_reference = $1 AND deleted_at IS NULL
       AND (programme_code IS DISTINCT FROM $2 OR centre_id IS DISTINCT FROM $3) LIMIT 1`, [current.reference, programmeCode, centre.reference]);
     requireInput(!rowCount, "A membership uses this certificate as its credential. Update that membership before changing the programme.", 409);
@@ -306,7 +326,7 @@ async function editCertificate(db, body, current) {
       qualification_code=$9, qualification_name=$10, qualification_level=$11, total_credits=$12, transcript_grade_scale=$13
       WHERE reference_number=$14`, [learner.name, learner.date, learner.maskedIdentity || null, learner.overallResult || null,
       centre.reference, centre.name, learner.dateOfBirth, learner.passport || null, programmeCode, programme.name, programme.level,
-      subjects.reduce((sum, subject) => sum + subject.credits, 0), programme.grades, current.reference]);
+      totalCredits(subjects), programme.grades, current.reference]);
     await db.query("DELETE FROM aipq.transcript_subjects WHERE certificate_reference = $1", [current.reference]);
     await insertTranscript(db, current.reference, subjects);
     return current.reference;
@@ -437,11 +457,6 @@ async function importWorkbookCertificate(db, row, reference) {
   requireInput(new Set(subjects.map(({ name }) => name.toLowerCase())).size === subjects.length, "Each subject may appear only once per certificate.");
 
   const programme = await findProgramme(db, code, { allowImported: false });
-  if (programme?.grades.length) {
-    for (const subject of subjects) {
-      requireInput(programme.grades.includes(subject.grade), `Invalid grade for ${subject.name}.`);
-    }
-  }
   const catalogue = new Map(programme?.subjects.map((subject) => [subject.name.trim().toLowerCase(), subject]));
   if (catalogue.size) {
     requireInput(subjects.length === catalogue.size && subjects.every(({ name }) => catalogue.has(name.toLowerCase())),
@@ -449,7 +464,9 @@ async function importWorkbookCertificate(db, row, reference) {
   }
   const transcript = subjects.map((subject) => {
     const configured = catalogue.get(subject.name.toLowerCase());
-    return { ...subject, code: configured?.code ?? null, credits: configured?.credits ?? null };
+    const allowedGrades = programme?.gradeScales?.[configured?.scale]?.grades ?? programme?.grades;
+    requireInput(!allowedGrades?.length || allowedGrades.includes(subject.grade), `Invalid grade for ${subject.name}.`);
+    return { ...subject, allowedGrades: allowedGrades?.length ? allowedGrades : undefined, code: configured?.code ?? null, credits: configured?.credits ?? null };
   });
   await db.query(`INSERT INTO aipq.programmes (code, name) VALUES ($1,$2) ON CONFLICT (code) DO NOTHING`, [code, qualification]);
   await db.query(`INSERT INTO aipq.certificates (reference_program_id, reference_year, reference_sequence,
@@ -457,7 +474,7 @@ async function importWorkbookCertificate(db, row, reference) {
     transcript_grade_scale, total_credits, status)
     VALUES ($1,$2,$3,$1,$4,$5,$6,$7,$8,$9,$10,'valid')`,
   [code, year, sequence, qualification, programme?.level ?? null, input.date, input.name, input.overallResult,
-    programme?.grades.length ? programme.grades : null, catalogue.size ? transcript.reduce((sum, subject) => sum + subject.credits, 0) : null]);
+    programme?.grades.length ? programme.grades : null, totalCredits(transcript)]);
   await insertTranscript(db, reference, transcript);
   return reference;
 }
