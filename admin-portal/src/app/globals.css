@@ -635,6 +635,12 @@ select { min-height: 39px; border: 1px solid var(--line); background: white; bor
   .create-subject .icon-button { grid-column: 3; grid-row: 1; }
 }
 .program-grade .icon-button, .create-subject .icon-button { width: 34px; border: 0; color: #a51e2d; }
+@media (hover: hover) and (pointer: fine) {
+  :is(.program-grade, .create-subject):not(:hover) > .icon-button:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 .create-inline-button { min-height: 30px; font-size: 13px; }
 .create-subject-total { margin-top: 6px; }
 .create-level-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 8px; }

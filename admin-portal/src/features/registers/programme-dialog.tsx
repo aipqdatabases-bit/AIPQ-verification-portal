@@ -96,7 +96,7 @@ export function ProgrammeDialog({ levels, current, close, saveProgramme }: {
             value={options.some(({ id }) => id === gradeId) ? gradeId : ""}
             onChange={(e) => setSubjects(subjects.map((subject) => subject.id === id
               ? { ...subject, gradeId: e.target.value === "" ? -1 : Number(e.target.value) } : subject))}>
-            <option value="">{options.length ? "Select grade" : "Add grades first"}</option>
+            <option value="" hidden disabled>{options.length ? "Select grade" : "Add grades first"}</option>
             {options.map((entry) => <option key={entry.id} value={entry.id}>{entry.text.trim()}</option>)}
           </select>
           <button type="button" className="icon-button" aria-label={`Remove subject ${index + 1}`} disabled={subjects.length <= 1}
