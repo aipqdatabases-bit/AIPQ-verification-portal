@@ -25,10 +25,10 @@ export function DemoIssueCertificateDialog({ close, saved, current }: { close: (
     const passportCharacters = input.passport.replace(/[ -]/g, "");
     if (current) {
       const changed = input.programme !== current.details.programmeCode;
-      if (changed && (!programme || !centre)) throw new Error("Choose a programme and delivering centre.");
+      if (changed && (!programme || !centre)) throw new Error("Choose a program and delivering centre.");
       if (changed && records.memberships.some(({ details }) => details.credential === current.reference &&
         (details.programmeCode !== input.programme || details.centreReference !== input.centre))) {
-        throw new Error("A membership uses this certificate as its credential. Update that membership before changing the programme.");
+        throw new Error("A membership uses this certificate as its credential. Update that membership before changing the program.");
       }
       const subjects = changed && programme ? programme.subjects.map((subject, index) => ({
         allowedGrades: programme.gradeScales?.[subject.scale ?? 0]?.grades ?? programme.grades,
@@ -45,7 +45,7 @@ export function DemoIssueCertificateDialog({ close, saved, current }: { close: (
       saved();
       return;
     }
-    if (!programme || !centre) throw new Error("Choose a programme and delivering centre.");
+    if (!programme || !centre) throw new Error("Choose a program and delivering centre.");
     const certificates = adminRepository.getSnapshot().records.certificates;
     const year = input.date.slice(0, 4);
     const reference = nextIdentifier(`AIPQ/${programme.reference}/${year}/`, certificates.map((item) => item.reference), 4);

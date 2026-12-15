@@ -81,7 +81,7 @@ export type DashboardDetails = {
 };
 
 export type GradeScale = { name: string; grades: string[] };
-export type CatalogueSubject = { scale?: number; allowedGrades?: string[] | null; code: string | null; name: string; credits: number | null; grade?: string };
+export type CatalogueSubject = { defaultGrade?: string; scale?: number; allowedGrades?: string[] | null; code: string | null; name: string; credits: number | null; grade?: string };
 export type ProgrammeOption = { gradeScales?: GradeScale[]; reference: string; name: string; level: string | null; subjects: CatalogueSubject[]; grades: string[] };
 export type CentreOption = { reference: string; name: string; status: string; scope: string[]; registrar: string | null };
 export type LevelOption = { name: string; designation: string | null };
@@ -127,6 +127,8 @@ export function isLiveRegister(section: string): section is LiveRegister {
 }
 
 export function statusLabel(status: string) {
+  if (status === "programme") return "Program";
+  if (status === "programmes") return "Programs";
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 

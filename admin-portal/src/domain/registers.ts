@@ -31,7 +31,7 @@ export const registers: Record<Register, RegisterDefinition> = {
     description: "Manage issued credentials, transcript subjects and verification status.",
     create: "Issue certificate",
     name: "Learner full name",
-    summary: "Programme",
+    summary: "Program",
     date: "Date issued",
     reference: "Certificate reference",
     example: "AIPQ/DBA/2026/0107",
@@ -69,7 +69,7 @@ export const registers: Record<Register, RegisterDefinition> = {
       { key: "registrar", label: "Registrar code" },
       { key: "contact", label: "Primary contact" },
       { key: "email", label: "Email" },
-      { key: "scope", label: "Delivery scope (one programme per line)", type: "textarea" },
+      { key: "scope", label: "Delivery scope (one program per line)", type: "textarea" },
       { key: "suspension", label: "Suspension note", type: "textarea", required: true, status: "Suspended" },
     ],
   },
@@ -90,7 +90,7 @@ export const registers: Record<Register, RegisterDefinition> = {
       { key: "email", label: "Email" },
       { key: "admission", label: "Admission route" },
       { key: "centre", label: "Approved centre" },
-      { key: "programme", label: "Programme" },
+      { key: "programme", label: "Program" },
       { key: "credential", label: "Credential ID" },
       { key: "expires", label: "Expiry date", type: "date" },
       { key: "payment", label: "Payment status" },
@@ -98,11 +98,11 @@ export const registers: Record<Register, RegisterDefinition> = {
     ],
   },
   programmes: {
-    title: "Programmes",
-    singular: "Programme",
+    title: "Programs",
+    singular: "Program",
     description: "Maintain the qualification catalogue used when issuing certificates.",
-    create: "Add programme",
-    name: "Programme name",
+    create: "Add program",
+    name: "Program name",
     summary: "Level",
     date: "Effective date",
     reference: "Qualification code",
@@ -191,7 +191,7 @@ export function validateRecord(workspace: Workspace, register: Register, input: 
   if (register === "certificates" && (!id || input.reference.includes("/"))) {
     const parts = /^AIPQ\/[A-Z0-9]+\/(\d{4})\/\d+$/.exec(input.reference);
     if (!parts || parts[1] !== input.date.slice(0, 4)) {
-      return "Use AIPQ/PROGRAMME/YEAR/SEQUENCE with the issue year.";
+      return "Use AIPQ/PROGRAM/YEAR/SEQUENCE with the issue year.";
     }
   }
   if (!id && register === "centres" && !/^AIPQ\/CTR\/[A-Z]{2}\/(?!00000)\d{5}$/.test(input.reference)) {

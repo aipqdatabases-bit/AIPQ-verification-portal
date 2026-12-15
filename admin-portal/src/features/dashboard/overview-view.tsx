@@ -202,7 +202,7 @@ export function OverviewView({
     ? data.issuanceTrend.map((point) => point.count)
     : null;
 
-  // Programme distribution slices (Top 4 + Other)
+  // Program distribution slices (Top 4 + Other)
   const programmeList = data.programmes;
   const totalForDonut = programmeList
     ? (data.totalCertificates ?? programmeList.reduce((sum, item) => sum + item.total, 0))
@@ -222,7 +222,7 @@ export function OverviewView({
     if (otherTotal > 0) {
       top.push({
         code: "Other",
-        name: "Other programmes",
+        name: "Other programs",
         total: otherTotal,
         percent: (otherTotal / totalForDonut) * 100,
         color: donutPalette[4],
@@ -345,7 +345,7 @@ export function OverviewView({
         </div>
       </div>
 
-      {/* Row 2: Issuance Trend + Programme Distribution + Quick Actions */}
+      {/* Row 2: Issuance Trend + Program Distribution + Quick Actions */}
       <div className="bento-mid-grid">
         <section className="panel bento-card" aria-labelledby="issuance-trend-heading">
           <div className="bento-card-head">
@@ -362,8 +362,8 @@ export function OverviewView({
           <div className="bento-card-head">
             <span className="bento-head-icon tone-gold"><PieChart size={18} aria-hidden="true" /></span>
             <div>
-              <h2 id="programme-dist-heading">Programme Distribution</h2>
-              <p>Share of certificates issued by programme</p>
+              <h2 id="programme-dist-heading">Program Distribution</h2>
+              <p>Share of certificates issued by program</p>
             </div>
           </div>
           {!programmeList ? (
@@ -388,7 +388,7 @@ export function OverviewView({
                   viewBox="0 0 156 156"
                   className="donut-svg"
                   role="img"
-                  aria-label={`Programme share across ${totalForDonut.toLocaleString("en-GB")} certificates`}
+                  aria-label={`Program share across ${totalForDonut.toLocaleString("en-GB")} certificates`}
                 >
                   <circle cx="78" cy="78" r={donutRadius} fill="none" stroke="#eef2f6" strokeWidth="20" />
                   {(() => {

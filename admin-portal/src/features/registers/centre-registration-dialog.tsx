@@ -113,7 +113,7 @@ export function CentreRegistrationDialog({ programmes, close, registerCentre, cu
               {current && <><label>Approved since<input type="date" name="date" defaultValue={current.date} />{current.date && !/^\d{4}-\d{2}-\d{2}$/.test(current.date) && <small>{current.date}</small>}</label>
                 <label>Approval valid through<input type="date" name="validThrough" defaultValue={current.validThrough} />{current.validThrough && !/^\d{4}-\d{2}-\d{2}$/.test(current.validThrough) && <small>{current.validThrough}</small>}</label></>}
             </div>
-            <SearchableSelect multiple label="Approved programmes" name="scope" placeholder="Search programmes"
+            <SearchableSelect multiple label="Approved programs" name="scope" placeholder="Search programs"
               options={programmeOptions} value={scope} onChange={setScope} />
           </fieldset> : <p role="alert">The registration form is temporarily unavailable. Close it and try again.</p>}
           {error && <p className="form-error" role="alert">{error}</p>}

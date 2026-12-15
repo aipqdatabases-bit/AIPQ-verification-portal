@@ -124,10 +124,10 @@ export function IssueCertificateDialog({ options, close, issue, current, local =
               <IssueField label="Learner reference"><input value={current ? current.learnerReference ?? "" : "auto-generated"} readOnly /></IssueField>
               <IssueField label="Date of birth"><input name="dateOfBirth" type="date" max={today} defaultValue={current?.dateOfBirth ?? ""} /></IssueField>
               <IssueField label="Passport no."><input name="passport" placeholder="X0000000" maxLength={64} defaultValue={current?.passport ?? ""} /></IssueField>
-              <SearchableSelect label="Programme" name="programme" placeholder="Search programmes" required
+              <SearchableSelect label="Program" name="programme" placeholder="Search programs" required
                 options={programmeOptions} value={programme} onChange={changeProgramme} />
               <SearchableSelect key={programme} label="Delivering centre" name="centre" required
-                placeholder={selected ? "Search centres" : "Select a programme first"} hint="Add centres in the shared Centre Register."
+                placeholder={selected ? "Search centres" : "Select a program first"} hint="Add centres in the shared Centre Register."
                 disabled={centreOptions.length === 0}
                 options={centreOptions}
                 value={centre} onChange={setCentre} />
@@ -142,17 +142,17 @@ export function IssueCertificateDialog({ options, close, issue, current, local =
               {current && <IssueField label="Overall result"><input key={programme} name="overallResult" defaultValue={keepingProgramme ? current.overallResult ?? "" : ""} maxLength={100} /></IssueField>}
             </div>
             {!keepingProgramme && <><p className="issue-guide"><Info size={16} aria-hidden="true" />
-              <span>{current ? "Changing the programme replaces the transcript. Choose a delivering centre and enter the new grades before saving." : "Subjects and credits come from the selected programme. Set each grade to issue the certificate. Issuing adds an audit entry."}</span>
+              <span>{current ? "Changing the program replaces the transcript. Choose a delivering centre and enter the new grades before saving." : "Subjects and credits come from the selected program. Set each grade to issue the certificate. Issuing adds an audit entry."}</span>
             </p>
-            {options.programmes.length === 0 && <p className="muted">Add a programme in the <Link className="text-link" href={programmeUrl}>Programme Register</Link> to issue a certificate.</p>}
-            {selected && !configured && <p className="muted">This programme needs a qualification level, subjects and allowed grades before you can issue a certificate. <Link className="text-link" href={programmeUrl}>Open Programme Register</Link></p>}
-            {selected && eligibleCentres.length === 0 && <p className="muted">No approved centre delivers this programme.</p>}
+            {options.programmes.length === 0 && <p className="muted">Add a program in the <Link className="text-link" href={programmeUrl}>Program Register</Link> to issue a certificate.</p>}
+            {selected && !configured && <p className="muted">This program needs a qualification level, subjects and allowed grades before you can issue a certificate. <Link className="text-link" href={programmeUrl}>Open Program Register</Link></p>}
+            {selected && eligibleCentres.length === 0 && <p className="muted">No approved centre delivers this program.</p>}
             </>}
             {subjects.length > 0 && <fieldset key={programme} className="admin-fieldset">
               <legend>Transcript grades</legend>
               <div className="form-grid">{subjects.map((subject, index) => (
                 <IssueField key={index} label={subject.credits == null ? subject.name : `${subject.name} (${subject.credits} credits)`} required={!keepingProgramme || Boolean(subject.grade)}>
-                  <select name="grade" defaultValue={subject.grade ?? ""} required={!keepingProgramme || Boolean(subject.grade)}>
+                  <select name="grade" defaultValue={subject.grade ?? (keepingProgramme ? "" : subject.defaultGrade) ?? ""} required={!keepingProgramme || Boolean(subject.grade)}>
                     <option value="">Select a grade…</option>
                     {[...new Set([...(subject.allowedGrades ?? scales?.[subject.scale ?? 0]?.grades ?? grades), ...(subject.grade ? [subject.grade] : [])])].map((grade) => <option key={grade}>{grade}</option>)}
                   </select>

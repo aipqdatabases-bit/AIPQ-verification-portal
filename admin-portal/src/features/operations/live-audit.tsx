@@ -8,7 +8,7 @@ import type { AuditResults } from "@/domain/live";
 import { tablePageSize } from "@/domain/registers";
 
 const registers = [
-  ["certificates", "Certificates"], ["programmes", "Programmes"], ["centres", "Learning centres"],
+  ["certificates", "Certificates"], ["programmes", "Programs"], ["centres", "Learning centres"],
   ["memberships", "Memberships"], ["users", "Staff accounts"],
 ];
 

@@ -9,6 +9,7 @@ export type Subject = {
   name: string;
   grade: string;
   credits: string;
+  defaultGrade?: string;
   scale?: number;
   allowedGrades?: string[];
 };

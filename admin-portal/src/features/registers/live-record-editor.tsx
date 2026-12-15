@@ -106,7 +106,7 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
                   <TextField name="learnerReference" label="Learner reference" value={current?.learnerReference} readOnly />
                   <TextField name="dateOfBirth" label="Date of birth" type="date" value={current?.dateOfBirth} />
                   <TextField name="passport" label="Passport no." value={current?.passport} max={64} />
-                  <TextField name="programme" label="Programme" value={current?.programme} readOnly />
+                  <TextField name="programme" label="Program" value={current?.programme} readOnly />
                   <SelectField name="centre" label="Delivering centre" values={centres} initial={current?.centre} />
                   <TextField name="registrar" label="Registered by" value={current?.registrar} readOnly />
                   <TextField name="date" label="Date issued" type="date" value={current?.date ?? today} required />
@@ -126,7 +126,7 @@ export function LiveRecordEditor({ register, data, levelAction, close, resultBas
               {register === "certificates" && <TranscriptFields editing
                 subjects={current?.subjects ?? []} grades={current?.gradeScale ?? selected?.grades ?? []} />}
               {register === "centres" && (
-                <fieldset className="admin-fieldset"><legend>Approved programmes</legend>
+                <fieldset className="admin-fieldset"><legend>Approved programs</legend>
                   <div className="admin-checks">
                     {[...data.programmes.map((item) => ({ code: item.reference, name: `${item.reference} · ${item.name}` })),
                       ...(current?.scope ?? []).filter((code) => !data.programmes.some((item) => item.reference === code)).map((code) => ({ code, name: code })),

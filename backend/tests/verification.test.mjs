@@ -542,6 +542,18 @@ test("the portal uses the separate verification backend and PostgreSQL register"
     assert.deepEqual(snapshot.subjects[1].allowedGrades, ["Pass"]);
     await post("manage", { ...cert, action: "edit", reference: issued.reference, version: snapshot.version, grades: ["A", "B"] }, 400);
 
+    const custom = {
+      ...mixed, version: (await readEditor("programmes", programme.code)).version,
+      gradeScales: undefined, grades: ["Pass", "Fail"],
+      subjects: [{ code: "S1", name: "Theory", credits: null, defaultGrade: "Pass" }],
+    };
+    await post("manage", { ...custom, grades: ["Fail"] }, 400);
+    await post("manage", custom, 200);
+    const saved = await readEditor("programmes", programme.code);
+    assert.deepEqual(saved.grades, ["Pass", "Fail"]);
+    assert.equal(saved.subjects[0].defaultGrade, "Pass");
+    await post("manage", { ...cert, grades: ["Fail"] });
+
     const connection = new pg.Client({ connectionString: testUrl.href });
     await connection.connect();
     try {

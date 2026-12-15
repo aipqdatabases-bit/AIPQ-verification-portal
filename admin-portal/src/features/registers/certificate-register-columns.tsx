@@ -4,7 +4,7 @@ import type { RegisterRow } from "@/domain/live";
 export function CertificateHeaders() {
   return <>
     <th scope="col">Learner</th>
-    <th scope="col">Programme</th>
+    <th scope="col">Program</th>
     <th scope="col">Centre</th>
     <th scope="col">Issued</th>
   </>;

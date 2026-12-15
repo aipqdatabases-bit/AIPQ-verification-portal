@@ -86,8 +86,8 @@ async function allocate(db, kind, prefix, width = 1) {
 }
 
 async function programme(db, body, current) {
-  const code = current?.reference ?? field(body.code, "programme code", { pattern: codePattern, max: 32 });
-  const name = field(body.name, "programme name");
+  const code = current?.reference ?? field(body.code, "program code", { pattern: codePattern, max: 32 });
+  const name = field(body.name, "program name");
   const level = field(body.level, "qualification level", { max: 120 });
   requireInput(Array.isArray(body.subjects) && body.subjects.length > 0 && body.subjects.length <= 100, "Enter 1 to 100 subjects.");
   const scales = body.gradeScales ?? [];
@@ -108,7 +108,11 @@ async function programme(db, body, current) {
     const name = field(subject?.name, "subject name");
     const credits = subject?.credits ?? null;
     requireInput(credits === null || (Number.isInteger(credits) && credits >= 0 && credits <= 10000), "Enter whole-number credits or leave them blank.");
-    if (!scales.length) return { code, name, credits };
+    if (!scales.length) {
+      const defaultGrade = field(subject.defaultGrade, "default grade", { optional: true, max: 40 });
+      requireInput(!defaultGrade || grades.includes(defaultGrade), "Choose a default grade from the program grade scale.");
+      return { code, name, credits, defaultGrade: defaultGrade || undefined };
+    }
     const scale = subject.scale;
     requireInput(Number.isInteger(scale) && gradeScales[scale], "Choose a grade scale for every subject.");
     return { code, name, credits, scale };
@@ -120,7 +124,7 @@ async function programme(db, body, current) {
         WHERE code = $1`, values)
     : await db.query(`INSERT INTO aipq.programmes (code, name, level, subjects, grades, grade_scales) VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (code) DO NOTHING`, values);
-  requireInput(result.rowCount, "That programme code already exists.", 409);
+  requireInput(result.rowCount, "That program code already exists.", 409);
   return code;
 }
 
@@ -128,7 +132,7 @@ async function approvedCentre(db, reference, selected) {
   const centre = await record(db, "centres", field(reference, "centre reference", { max: 120 }));
   requireInput(centre.status === "approved", "Choose an approved centre.");
   requireInput(centre.scope.includes(selected.reference) || centre.scope.includes(selected.name),
-    "The centre must be approved to deliver this programme.");
+    "The centre must be approved to deliver this program.");
   return centre;
 }
 
@@ -149,11 +153,11 @@ async function saveCentre(db, body, current) {
   if (isoDatePattern.test(date) && isoDatePattern.test(validThrough)) {
     requireInput(validThrough >= date, "Approval must end on or after its start date.");
   }
-  requireInput(Array.isArray(body.scope) && body.scope.length <= 200, "Choose the approved programmes.");
-  const scope = [...new Set(body.scope.map((value) => field(value, "approved programme")))];
+  requireInput(Array.isArray(body.scope) && body.scope.length <= 200, "Choose the approved programs.");
+  const scope = [...new Set(body.scope.map((value) => field(value, "approved program")))];
   const newCodes = scope.filter((value) => !current?.scope.includes(value));
   const { rowCount } = await db.query("SELECT 1 FROM aipq.programmes WHERE code = ANY($1::text[]) AND deleted_at IS NULL", [newCodes]);
-  requireInput(rowCount === newCodes.length, "Choose known programmes for the centre.");
+  requireInput(rowCount === newCodes.length, "Choose known programs for the centre.");
   const values = [name, location, registrar || null, contact || null, email || null, date, validThrough, scope];
   if (current) {
     await db.query(`UPDATE aipq.learning_centres SET name=$1, location=$2, registrar_code=$3, contact_name=$4,
@@ -190,7 +194,7 @@ async function membership(db, body, current) {
   const admission = field(body.admission, "admission route", { optional: current?.admission === null, pattern: /^(programme|experience)$/ }) || null;
   let programmeCode = null, centreId = null, credential = null;
   if (admission === "programme") {
-    programmeCode = field(body.programme, "programme code", { max: 32 });
+    programmeCode = field(body.programme, "program code", { max: 32 });
     centreId = field(body.centre, "centre reference", { max: 120 });
     const retained = programmeCode === current?.programme && centreId === current.centre;
     if (!retained) await approvedCentre(db, centreId, await record(db, "programmes", programmeCode));
@@ -198,7 +202,7 @@ async function membership(db, body, current) {
     if (credential && !(retained && credential === current.credential)) {
       const certificate = await record(db, "certificates", credential);
       requireInput(certificate.programme === programmeCode && (!certificate.centre || certificate.centre === centreId),
-        "The credential must match the selected programme and centre.");
+        "The credential must match the selected program and centre.");
     }
   }
   const values = [name, email || null, level, title, letters, date, expires, payment, admission, programmeCode, centreId, credential];
@@ -271,8 +275,8 @@ function learnerFields(body, current) {
 
 async function prepareIssue(db, body, { imported = false } = {}) {
   const learner = learnerFields(body);
-  const programme = await record(db, "programmes", field(body.programme, "programme code", { max: 32 }));
-  requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the programme subjects and grading scale first.");
+  const programme = await record(db, "programmes", field(body.programme, "program code", { max: 32 }));
+  requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the program subjects and grading scale first.");
   const centre = await approvedCentre(db, body.centre, programme);
   const registrar = field(body.registrar, "registrar code", { optional: true, max: 32, pattern: codePattern }) || "AIPQUSA";
   if (registrar !== "AIPQUSA") {
@@ -312,15 +316,15 @@ async function insertTranscript(db, reference, subjects) {
 async function editCertificate(db, body, current) {
   const learner = learnerFields(body, current);
   requireInput(learner.date.slice(0, 4) === current.date.slice(0, 4), "The issue year is part of the certificate reference.");
-  const programmeCode = body.programme === undefined ? current.programme : field(body.programme, "programme code", { max: 32 });
+  const programmeCode = body.programme === undefined ? current.programme : field(body.programme, "program code", { max: 32 });
   if (programmeCode !== current.programme) {
     const programme = await record(db, "programmes", programmeCode);
-    requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the programme subjects and grading scale first.");
+    requireInput(programme.level && programme.subjects.length && programme.grades.length, "Configure the program subjects and grading scale first.");
     const centre = await approvedCentre(db, body.centre, programme);
     const subjects = gradesFor(programme.subjects, programme.grades, body.grades, { scales: programme.gradeScales });
     const { rowCount } = await db.query(`SELECT 1 FROM aipq.memberships WHERE credential_reference = $1 AND deleted_at IS NULL
       AND (programme_code IS DISTINCT FROM $2 OR centre_id IS DISTINCT FROM $3) LIMIT 1`, [current.reference, programmeCode, centre.reference]);
-    requireInput(!rowCount, "A membership uses this certificate as its credential. Update that membership before changing the programme.", 409);
+    requireInput(!rowCount, "A membership uses this certificate as its credential. Update that membership before changing the program.", 409);
     await db.query(`UPDATE aipq.certificates SET learner_name=$1, issue_date=$2, masked_identity_document_number=$3,
       overall_result=$4, centre_id=$5, delivery_centre=$6, date_of_birth=$7, passport_number=$8,
       qualification_code=$9, qualification_name=$10, qualification_level=$11, total_credits=$12, transcript_grade_scale=$13
@@ -443,7 +447,7 @@ export async function writeRegister(body, actor) {
 
 async function importWorkbookCertificate(db, row, reference) {
   const parts = certificateFormat.exec(reference);
-  requireInput(parts && parts[1].length <= 32 && /[1-9]/.test(parts[3]), "Use AIPQ/PROGRAMME/YEAR/SEQUENCE for the certificate number.");
+  requireInput(parts && parts[1].length <= 32 && /[1-9]/.test(parts[3]), "Use AIPQ/PROGRAM/YEAR/SEQUENCE for the certificate number.");
   const [, code, year, sequence] = parts;
   const input = learnerFields(row);
   requireInput(input.date.slice(0, 4) === year, "The certificate number year must match the award date.");
@@ -460,7 +464,7 @@ async function importWorkbookCertificate(db, row, reference) {
   const catalogue = new Map(programme?.subjects.map((subject) => [subject.name.trim().toLowerCase(), subject]));
   if (catalogue.size) {
     requireInput(subjects.length === catalogue.size && subjects.every(({ name }) => catalogue.has(name.toLowerCase())),
-      "The transcript subjects must match the registered programme.");
+      "The transcript subjects must match the registered program.");
   }
   const transcript = subjects.map((subject) => {
     const configured = catalogue.get(subject.name.toLowerCase());

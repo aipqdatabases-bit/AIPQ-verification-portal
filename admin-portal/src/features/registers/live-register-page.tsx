@@ -23,13 +23,13 @@ export type RegisterFilters = Record<string, string | string[] | undefined>;
 
 const fields: Record<LiveRegister, { name: string; label: string; type?: string; options?: Record<string, string> }[]> = {
   certificates: [
-    { name: "programme", label: "Programme code" }, { name: "level", label: "Qualification level" },
+    { name: "programme", label: "Program code" }, { name: "level", label: "Qualification level" },
     { name: "centre", label: "Centre ID or legacy centre name" }, { name: "month", label: "Issue month", type: "month" },
     { name: "period", label: "Issue period", options: { week: "This week" } },
   ],
   memberships: [
     { name: "level", label: "Membership level" },
-    { name: "admission", label: "Admission route", options: { programme: "Programme", experience: "Work experience" } },
+    { name: "admission", label: "Admission route", options: { programme: "Program", experience: "Work experience" } },
     { name: "payment", label: "Payment status", options: { paid: "Paid", due: "Payment due", overdue: "Overdue", waived: "Waived", outstanding: "Outstanding" } },
   ],
   centres: [{ name: "renewals", label: "Renewal period", options: { soon: "Due within 90 days", overdue: "Overdue" } }], programmes: [],
@@ -57,17 +57,16 @@ function AdditionalDetails({ register, record }: { register: LiveRegister; recor
     return <div className="modal-body admin-private-details">
       <h3>{record.name}</h3>
       <p>{record.level || "Level pending"}{record.subjects?.some((s) => s.credits != null) && ` · ${record.subjects.reduce((total, subject) => total + (subject.credits ?? 0), 0)} credits`}</p>
-      {record.gradeScales?.length ? record.gradeScales.map(({ name, grades }) => <p key={name}><strong>{name}</strong> {grades.join(", ")}</p>)
-        : <p><strong>Grade scale</strong> {record.grades?.join(", ") || "Pending configuration"}</p>}
+      <p><strong>Grade scale</strong> {record.grades?.join(", ") || "Pending configuration"}</p>
       {record.subjects?.length ? <ol>{record.subjects.map((subject) => <li key={subject.code}>{subject.code} · {subject.name}{subject.credits != null && ` · ${subject.credits} credits`}
-        {subject.scale != null && ` · ${record.gradeScales?.[subject.scale]?.name}`}</li>)}</ol>
+        {subject.defaultGrade && ` · ${subject.defaultGrade}`}</li>)}</ol>
         : <p>Add subjects and allowed grades to enable issuance.</p>}
     </div>;
   }
   const details = register === "centres" ? {
     "Registrar code": record.registrar, "Contact name": record.contact, "Contact email": record.email,
   } : register === "memberships" ? {
-    Email: record.email, Admission: record.admission ? statusLabel(record.admission) : null, Programme: record.programme,
+    Email: record.email, Admission: record.admission ? statusLabel(record.admission) : null, Program: record.programme,
     Centre: record.centre, Credential: record.credential, Expiry: record.expires ? formatRegisterDate(record.expires) : null,
     Payment: record.payment ? statusLabel(record.payment) : null,
   } : {};

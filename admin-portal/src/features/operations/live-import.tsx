@@ -45,8 +45,8 @@ function rowDetails(row: BatchRow, register: ImportRegister) {
 
 const instructions = {
   certificates: "Fill in Results and Certificate Summary. Use one Results row per subject and one summary row per certificate.",
-  centres: "Enter city, state and country separately. Use programme codes separated by a pipe (|). Leave Centre ID blank to generate one.",
-  memberships: "Use programme or experience for Admission Route and paid, due, overdue or waived for Payment Status. Leave Membership Number blank to generate one.",
+  centres: "Enter city, state and country separately. Use program codes separated by a pipe (|). Leave Centre ID blank to generate one.",
+  memberships: "Use program or experience for Admission Route and paid, due, overdue or waived for Payment Status. Leave Membership Number blank to generate one.",
 };
 
 export function LiveImport({ user }: { user: AdminUser }) {

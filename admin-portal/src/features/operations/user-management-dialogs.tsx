@@ -177,7 +177,7 @@ export function RoleManager({ roles, users, currentUser, close, saved }: { roles
           <label htmlFor="role-name"><span>Role name <em aria-hidden="true">*</em></span><input id="role-name" name="name" defaultValue={editing?.name} maxLength={60} placeholder="e.g. Certificate manager" required disabled={pending} /></label>
           <label htmlFor="role-description">Description (optional)<textarea id="role-description" name="description" defaultValue={editing?.description} maxLength={240} rows={2} placeholder="Describe what this role is responsible for" disabled={pending} /></label>
         </div>
-        <div className="user-baseline"><ShieldCheck size={17} /><div><strong>Included in every role</strong><p>View the overview, certificates, learning centres, memberships and programmes.</p></div></div>
+        <div className="user-baseline"><ShieldCheck size={17} /><div><strong>Included in every role</strong><p>View the overview, certificates, learning centres, memberships and programs.</p></div></div>
         <fieldset className="user-permissions" disabled={pending}><legend>Additional permissions</legend>
           {permissionOptions.map(({ id, label, detail }) => <label key={id} className={id === "import.run" && !importAvailable ? "permission-disabled" : ""}>
             <input type="checkbox" checked={checked.includes(id)} onChange={() => toggle(id)} disabled={id === "import.run" && !importAvailable} />

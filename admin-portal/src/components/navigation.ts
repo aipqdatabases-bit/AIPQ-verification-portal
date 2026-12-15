@@ -8,7 +8,7 @@ export const navigation = {
   certificates: { title: "Certificates", icon: Award },
   centres: { title: "Learning centres", icon: Building2 },
   memberships: { title: "Memberships", icon: Users },
-  programmes: { title: "Programmes", icon: BookOpen },
+  programmes: { title: "Programs", icon: BookOpen },
   reports: { title: "Fraud reports", icon: ShieldAlert },
   "bulk-import": { title: "Bulk import", icon: FileUp },
   audit: { title: "Audit log", icon: ClipboardList },

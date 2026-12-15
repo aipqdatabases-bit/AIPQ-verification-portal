@@ -9,7 +9,7 @@ import { staff } from "@/domain/registers";
 
 const access = {
   Administrator: "Manage all demo registers, reports and imports. View the audit log and demo accounts.",
-  "Certificate officer": "Manage certificates and memberships, view programmes and import certificates.",
+  "Certificate officer": "Manage certificates and memberships, view programs and import certificates.",
   "Centre officer": "Manage learning centre records and approval status.",
   "Verification officer": "Read certificate, centre, membership and fraud report records.",
   Auditor: "Read the workspace audit log.",

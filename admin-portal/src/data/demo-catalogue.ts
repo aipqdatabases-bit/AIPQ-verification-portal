@@ -10,7 +10,7 @@ export function demoProgramme(item: AdminRecord, certificates: AdminRecord[]) {
     gradeScales: item.gradeScales,
     grades: [...new Set((item.details.grading ?? "").split(/[,\n]/).map((grade) => grade.trim()).filter(Boolean))],
     subjects: catalogue?.length && !item.subjects.length ? catalogue.map((name) => ({ code: null, name, credits: null, scale: undefined }))
-      : subjects.map(({ code, name, credits, scale }) => ({ code, name, scale, credits: credits ? Number(credits) : null })),
+      : subjects.map(({ code, name, credits, scale, defaultGrade }) => ({ code, name, scale, defaultGrade, credits: credits ? Number(credits) : null })),
   };
 }
 

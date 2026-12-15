@@ -6,13 +6,13 @@ import { CalendarDays, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 
 const searchHints = {
-  programmes: "Search by programme name or code...",
+  programmes: "Search by program name or code...",
   memberships: "Search by member name or membership number...",
   centres: "Search by centre name, approval ID or location...",
   certificates: "Search by reference, name or learner ID...",
 };
 
-const labels = { programme: "All programmes", level: "All levels", centre: "All centres" };
+const labels = { programme: "All programs", level: "All levels", centre: "All centres" };
 export type CertificateChoices = Partial<Record<keyof typeof labels, string[]>>;
 
 export function RegisterFilterToolbar({ initial, choices = {}, register, total, statuses, membershipFilters = [] }: {

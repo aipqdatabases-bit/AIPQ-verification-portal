@@ -16,7 +16,7 @@ function formatActionLabel(register: string, action: string) {
       case "memberships":
         return "Membership created";
       case "programmes":
-        return "Programme added";
+        return "Program added";
       default:
         return action;
     }
@@ -30,7 +30,7 @@ function formatActionLabel(register: string, action: string) {
       case "memberships":
         return "Membership updated";
       case "programmes":
-        return "Programme updated";
+        return "Program updated";
       default:
         return action;
     }

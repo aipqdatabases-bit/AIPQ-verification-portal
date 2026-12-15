@@ -67,7 +67,7 @@ export function MemberDialog({ data, current, close, saveMember, addLevel }: {
         const read = (key: string) => String(form.get(key) ?? "").trim();
         if (!selectedLevel) throw new Error("Choose a membership level.");
         if (admission === "programme" && (!selectedCentre || !programmeOptions.some(({ reference }) => reference === programme))) {
-          throw new Error("Choose an approved centre and a programme it delivers.");
+          throw new Error("Choose an approved centre and a program it delivers.");
         }
         const date = read("date") || legacyDate;
         const expires = read("expires");
@@ -99,7 +99,7 @@ export function MemberDialog({ data, current, close, saveMember, addLevel }: {
         <label><span>Admission route{(!current || current.admission) && <RequiredMark />}</span>
           <select name="admission" value={admission} required={!current || Boolean(current.admission)} onChange={(event) => setAdmission(event.target.value)}>
             {current && !current.admission && <option value="">Select an admission route</option>}
-            <option value="programme">Completed an AIPQ programme</option>
+            <option value="programme">Completed an AIPQ program</option>
             <option value="experience">Admitted on work experience</option>
           </select>
         </label>
@@ -107,8 +107,8 @@ export function MemberDialog({ data, current, close, saveMember, addLevel }: {
           <SearchableSelect label="Approved centre" name="centre" required value={centre} onChange={changeCentre}
             hint="From the shared Centre Register." placeholder="Search centres"
             options={centres.map(({ reference, name }) => ({ value: reference, label: name }))} />
-          <SearchableSelect key={centre} label="Programme" name="programme" required value={programme} onChange={setProgramme}
-            placeholder="Search programmes" options={programmeOptions.map(({ reference, name }) => ({ value: reference, label: `${reference} · ${name}` }))} />
+          <SearchableSelect key={centre} label="Program" name="programme" required value={programme} onChange={setProgramme}
+            placeholder="Search programs" options={programmeOptions.map(({ reference, name }) => ({ value: reference, label: `${reference} · ${name}` }))} />
           <CreateField className="full-span" label="Credential ID" name="credential" placeholder="AIPQ/DBA/2024/0481" maxLength={120}
             defaultValue={current?.credential} optional />
         </>}

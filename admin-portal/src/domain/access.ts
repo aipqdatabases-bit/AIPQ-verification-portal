@@ -4,7 +4,7 @@ export const permissionOptions = [
   { id: "certificates.manage", label: "Certificates", detail: "Issue, edit, change status, delete and export certificates." },
   { id: "centres.manage", label: "Learning centres", detail: "Add, edit, change status, delete and export centres." },
   { id: "memberships.manage", label: "Memberships", detail: "Manage members, membership levels, status and exports." },
-  { id: "programmes.manage", label: "Programmes", detail: "Create, edit and delete programmes and their subjects." },
+  { id: "programmes.manage", label: "Programs", detail: "Create, edit and delete programs and their subjects." },
   { id: "import.run", label: "Bulk import", detail: "Import into registers this role can manage." },
   { id: "dashboard.read", label: "Dashboard reports", detail: "View detailed trends, totals and recent activity." },
   { id: "audit.read", label: "Audit log", detail: "View and export audit history, and check its integrity." },

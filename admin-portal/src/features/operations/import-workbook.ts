@@ -2,8 +2,8 @@ import { parseCsv } from "./csv";
 
 import { addWorkbookSheet, certificateWorkbook, createWorkbook, excelContentType, resultsColumns, summaryColumns } from "./certificate-workbook";
 
-const centreColumns = ["Centre ID", "Centre Name", "City", "State", "Country", "Country Code", "Registrar Code", "Primary Contact", "Email", "Approved Programmes"];
-const memberColumns = ["Membership Number", "Full Name", "Membership Level / Tier", "Membership Title", "Designatory Letters", "Email", "Admission Route", "Approved Centre", "Programme", "Credential ID", "Activation Date", "Expiry Date", "Payment Status"];
+const centreColumns = ["Centre ID", "Centre Name", "City", "State", "Country", "Country Code", "Registrar Code", "Primary Contact", "Email", "Approved Programs"];
+const memberColumns = ["Membership Number", "Full Name", "Membership Level / Tier", "Membership Title", "Designatory Letters", "Email", "Admission Route", "Approved Centre", "Program", "Credential ID", "Activation Date", "Expiry Date", "Payment Status"];
 
 export const importRegisters = {
   certificates: { label: "Certificates", sheet: "Results" },
@@ -33,7 +33,7 @@ function dateText(value: string) {
 
 function dataRows(rows: SheetRow[], columns: string[]) {
   const header = rows[0]?.cells;
-  if (!header || header.length !== columns.length || columns.some((value, index) => normalize(header[index]) !== normalize(value))) {
+  if (!header || header.length !== columns.length || columns.some((value, index) => normalize(header[index]).replace(/programme(s?)$/, "program$1") !== normalize(value))) {
     throw new Error(`Use the template columns: ${columns.join(", ")}.`);
   }
   return rows.slice(1);
@@ -84,12 +84,12 @@ export function readImportCsv(source: string, register: ImportRegister): BatchRo
   if (register !== "certificates") return catalogueRows(rows, register);
 
   const aliases: Record<string, string> = {
-    learner_name: "name", programme_code: "programme", centre_id: "centre", date_issued: "date",
+    learner_name: "name", program: "programme", program_code: "programme", programme_code: "programme", centre_id: "centre", date_issued: "date",
     maskedidentity: "maskedIdentity", overallresult: "overallResult",
   };
   const keys = rows[0]?.cells.map((label) => aliases[normalize(label)] ?? normalize(label));
   if (!keys || new Set(keys).size !== keys.length || !["name", "programme", "centre", "date"].every((key) => keys.includes(key))) {
-    throw new Error("Use the Excel template or a certificate CSV with name, programme, centre and date columns.");
+    throw new Error("Use the Excel template or a certificate CSV with name, program, centre and date columns.");
   }
   const headings = ["reference", "name", "programme", "centre", "date", "registrar", "grades", "maskedIdentity", "overallResult"];
   return rows.slice(1).map(({ cells, line }) => {
@@ -107,7 +107,7 @@ function catalogueRows(rows: SheetRow[], register: Exclude<ImportRegister, "cert
         country: code.toUpperCase(), registrar: registrar.toUpperCase(), contact, email, scope: programmes.split("|").map((value) => value.trim().toUpperCase()).filter(Boolean) };
     }
     const [reference, name = "", level, title, letters, email, admission = "", centre, programme, credential, date = "", expires = "", payment = ""] = cells;
-    const routes: Record<string, string> = { "completed an aipq programme": "programme", "professional experience": "experience" };
+    const routes: Record<string, string> = { program: "programme", "completed an aipq program": "programme", "completed an aipq programme": "programme", "professional experience": "experience" };
     return { line, reference: reference?.toUpperCase(), name, problem, level, title, letters: letters?.toUpperCase(), email,
       admission: routes[normalize(admission)] ?? normalize(admission), centre: centre?.toUpperCase(), programme: programme?.toUpperCase(),
       credential: credential?.toUpperCase(), date: dateText(date), expires: dateText(expires), payment: normalize(payment) };

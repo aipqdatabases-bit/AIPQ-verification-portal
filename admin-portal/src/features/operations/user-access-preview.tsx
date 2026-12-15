@@ -17,7 +17,7 @@ export function AccessPreview({ role }: { role?: AccessRole }) {
     ["Certificates", can("certificates.manage") ? "View & manage" : "View"],
     ["Learning centres", can("centres.manage") ? "View & manage" : "View"],
     ["Memberships", can("memberships.manage") ? "View & manage" : "View"],
-    ["Programmes", can("programmes.manage") ? "View & manage" : "View"],
+    ["Programs", can("programmes.manage") ? "View & manage" : "View"],
     ["Bulk import", can("import.run") ? "Managed registers" : "No access"],
     ["Audit log", can("audit.read") ? "View & export" : "No access"],
     ["Users & roles", can("users.manage") ? "Manage" : "No access"],
